@@ -1,8 +1,8 @@
 import Foundation
 import GhosttyTheme
-import Observation
+import Perception
 
-@Observable
+@Perceptible
 final class AppSettings {
     static let terminalAppearanceDidChange = Notification.Name("AppSettings.terminalAppearanceDidChange")
     static let defaultLightTheme = "Alabaster"

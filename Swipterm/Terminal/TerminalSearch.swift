@@ -1,8 +1,8 @@
 import Foundation
 import GhosttyTerminal
-import Observation
+import Perception
 
-@Observable
+@Perceptible
 final class TerminalSearch {
     enum Direction {
         case older
@@ -37,19 +37,19 @@ final class TerminalSearch {
     private static let noResultsDelay: TimeInterval = 0.4
     private static let maximumQueryLength = 512
 
-    @ObservationIgnored private let terminal: TerminalViewState
-    @ObservationIgnored private var pacer = FindQueryPacer()
-    @ObservationIgnored private var needle = ""
-    @ObservationIgnored private var isSurfaceActive = true
-    @ObservationIgnored private var delayGeneration = 0
-    @ObservationIgnored private var noResultsGeneration = 0
+    @PerceptionIgnored private let terminal: TerminalViewState
+    @PerceptionIgnored private var pacer = FindQueryPacer()
+    @PerceptionIgnored private var needle = ""
+    @PerceptionIgnored private var isSurfaceActive = true
+    @PerceptionIgnored private var delayGeneration = 0
+    @PerceptionIgnored private var noResultsGeneration = 0
 
-    @ObservationIgnored private var pendingSelection: Direction?
-    @ObservationIgnored private var wantsFieldFocus = false
+    @PerceptionIgnored private var pendingSelection: Direction?
+    @PerceptionIgnored private var wantsFieldFocus = false
 
-    @ObservationIgnored private var reportedTotal: Int??
-    @ObservationIgnored private var reportedSelected: Int??
-    @ObservationIgnored private var isFlushScheduled = false
+    @PerceptionIgnored private var reportedTotal: Int??
+    @PerceptionIgnored private var reportedSelected: Int??
+    @PerceptionIgnored private var isFlushScheduled = false
 
     init(terminal: TerminalViewState) {
         self.terminal = terminal
@@ -368,7 +368,7 @@ struct FindQueryPacer {
     }
 }
 
-@Observable
+@Perceptible
 final class FindHistory {
     static let shared = FindHistory()
 
@@ -376,7 +376,7 @@ final class FindHistory {
     private static let minimumLength = 3
 
     private(set) var queries: [String] = []
-    @ObservationIgnored private var canCoalesce = false
+    @PerceptionIgnored private var canCoalesce = false
 
     private init() {}
 

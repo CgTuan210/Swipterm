@@ -20,7 +20,9 @@ struct CodeEditor: UIViewRepresentable {
         view.smartDashesType = .no
         view.smartQuotesType = .no
         view.smartInsertDeleteType = .no
-        view.inlinePredictionType = .no
+        if #available(iOS 17, *) {
+            view.inlinePredictionType = .no
+        }
         view.delegate = context.coordinator
         return view
     }

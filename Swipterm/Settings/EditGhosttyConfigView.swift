@@ -20,7 +20,7 @@ struct EditGhosttyConfigView: View {
     var body: some View {
         CodeEditor(text: $content, textStyle: .caption2)
             .task(id: content) {
-                try? await Task.sleep(for: .milliseconds(300))
+                try? await Task.sleep(seconds: 0.3)
                 guard !Task.isCancelled else { return }
                 settings[keyPath: configuration] = content
             }

@@ -1,4 +1,5 @@
 import GhosttyTerminal
+import Perception
 import SwiftUI
 
 struct TerminalSessionContentView: View {
@@ -11,62 +12,64 @@ struct TerminalSessionContentView: View {
     @State private var isEndAcknowledged = false
 
     var body: some View {
-        ZStack {
-            Color(session.extras.backgroundColor)
-                .ignoresSafeArea()
-            TerminalSurfaceView(
-                surfaceView: session.surfaceView,
-                state: session.state,
-                isActive: isActive,
-                isVisible: isVisible
-            )
-            .padding(.horizontal, UIDevice.current.userInterfaceIdiom == .pad ? 4 : 0)
-            if session.phase == .starting || session.phase == .running, !session.hasVisibleOutput || isEnablingJIT, !isBootFailed {
-                VStack(spacing: 12) {
-                    ProgressView()
-                        .controlSize(.large)
-                    if let startupStatus {
-                        Text(startupStatus)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+        WithPerceptionTracking {
+            ZStack {
+                Color(session.extras.backgroundColor)
+                    .ignoresSafeArea()
+                TerminalSurfaceView(
+                    surfaceView: session.surfaceView,
+                    state: session.state,
+                    isActive: isActive,
+                    isVisible: isVisible
+                )
+                .padding(.horizontal, UIDevice.current.userInterfaceIdiom == .pad ? 4 : 0)
+                if session.phase == .starting || session.phase == .running, !session.hasVisibleOutput || isEnablingJIT, !isBootFailed {
+                    VStack(spacing: 12) {
+                        ProgressView()
+                            .controlSize(.large)
+                        if let startupStatus {
+                            Text(startupStatus)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .environment(\.colorScheme, overlayColorScheme)
+                }
+            }
+            .accessibilityHidden(!isVisible)
+            .alert(endTitle, isPresented: $isPresentingEnd, presenting: endReason) { reason in
+                if case let .failed(message) = reason {
+                    Button("Copy Error") {
+                        UIPasteboard.general.string = message
                     }
                 }
-                .environment(\.colorScheme, overlayColorScheme)
-            }
-        }
-        .accessibilityHidden(!isVisible)
-        .alert(endTitle, isPresented: $isPresentingEnd, presenting: endReason) { reason in
-            if case let .failed(message) = reason {
-                Button("Copy Error") {
-                    UIPasteboard.general.string = message
+                Button("Close Session", action: onClose)
+                Button("Cancel", role: .cancel) {}
+            } message: { reason in
+                switch reason {
+                case let .exited(code):
+                    Text("The session exited with status \(code).")
+                case let .signaled(signal):
+                    Text("The session was terminated by signal \(signal).")
+                case let .failed(message):
+                    Text(message)
                 }
             }
-            Button("Close Session", action: onClose)
-            Button("Cancel", role: .cancel) {}
-        } message: { reason in
-            switch reason {
-            case let .exited(code):
-                Text("The session exited with status \(code).")
-            case let .signaled(signal):
-                Text("The session was terminated by signal \(signal).")
-            case let .failed(message):
-                Text(message)
+            .onChangeCompat(of: endReason, initial: true) { endReason in
+                if endReason == nil {
+                    isPresentingEnd = false
+                    isEndAcknowledged = false
+                } else {
+                    isPresentingEnd = isVisible && !isEndAcknowledged
+                }
             }
-        }
-        .onChange(of: endReason, initial: true) { _, endReason in
-            if endReason == nil {
-                isPresentingEnd = false
-                isEndAcknowledged = false
-            } else {
-                isPresentingEnd = isVisible && !isEndAcknowledged
+            .onChangeCompat(of: isVisible) { isVisible in
+                isPresentingEnd = isVisible && endReason != nil && !isEndAcknowledged
             }
-        }
-        .onChange(of: isVisible) { _, isVisible in
-            isPresentingEnd = isVisible && endReason != nil && !isEndAcknowledged
-        }
-        .onChange(of: isPresentingEnd) { _, isPresentingEnd in
-            if !isPresentingEnd, isVisible, endReason != nil {
-                isEndAcknowledged = true
+            .onChangeCompat(of: isPresentingEnd) { isPresentingEnd in
+                if !isPresentingEnd, isVisible, endReason != nil {
+                    isEndAcknowledged = true
+                }
             }
         }
     }

@@ -148,51 +148,51 @@ nonisolated enum ConsoleText {
 
 nonisolated enum ConsoleMeter {
     case download(DownloadMeter)
-    case extraction(name: String?, fraction: Double, elapsed: Duration)
+    case extraction(name: String?, fraction: Double, elapsed: TimeInterval)
 
     func lines(width: Int) -> [String] {
         switch self {
         case let .download(meter):
             meter.lines(width: width)
         case let .extraction(name, fraction, elapsed):
-            ConsoleLayout.progress(name: name, fields: [ConsoleFormat.clock(elapsed / .seconds(1))], fraction: fraction, width: width)
+            ConsoleLayout.progress(name: name, fields: [ConsoleFormat.clock(elapsed)], fraction: fraction, width: width)
         }
     }
 }
 
 nonisolated struct DownloadMeter {
     private struct Sample {
-        let time: ContinuousClock.Instant
+        let time: TimeInterval
         let bytes: Int64
     }
 
-    private static let window = Duration.seconds(3)
+    private static let window: TimeInterval = 3
 
-    private let start: ContinuousClock.Instant
+    private let start: TimeInterval
     private let name: String
-    private var now: ContinuousClock.Instant
+    private var now: TimeInterval
     private var bytesWritten: Int64 = 0
     private var totalBytes: Int64?
     private var samples: [Sample] = []
 
-    init(start: ContinuousClock.Instant, name: String) {
+    init(start: TimeInterval, name: String) {
         self.start = start
         self.name = name
         now = start
     }
 
     mutating func update(bytesWritten: Int64, totalBytes: Int64?) {
-        now = .now
+        now = ProcessInfo.processInfo.systemUptime
         self.bytesWritten = bytesWritten
         self.totalBytes = totalBytes
         samples.append(Sample(time: now, bytes: bytesWritten))
-        while samples.count > 2, samples[1].time.duration(to: now) >= Self.window {
+        while samples.count > 2, now - samples[1].time >= Self.window {
             samples.removeFirst()
         }
     }
 
     func lines(width: Int) -> [String] {
-        let elapsed = start.duration(to: now) / .seconds(1)
+        let elapsed = now - start
         let complete = totalBytes.map { bytesWritten >= $0 } ?? false
         let rate = complete ? Double(bytesWritten) / elapsed : recentRate
         var eta = "--:--"
@@ -208,9 +208,9 @@ nonisolated struct DownloadMeter {
 
     private var recentRate: Double? {
         let first = samples.first!, last = samples.last!
-        let span = first.time.duration(to: last.time)
-        guard span >= .seconds(1) else { return nil }
-        return Double(last.bytes - first.bytes) / (span / .seconds(1))
+        let span = last.time - first.time
+        guard span >= 1 else { return nil }
+        return Double(last.bytes - first.bytes) / span
     }
 }
 
@@ -377,7 +377,7 @@ final class ConsoleBuffer {
         renderProgress()
     }
 
-    func updateDownload(bytesWritten: Int64, totalBytes: Int64?, name: String, start: ContinuousClock.Instant, epoch: UInt64) {
+    func updateDownload(bytesWritten: Int64, totalBytes: Int64?, name: String, start: TimeInterval, epoch: UInt64) {
         var meter = DownloadMeter(start: start, name: name)
         if case let .download(current)? = openProgress?.meter {
             meter = current

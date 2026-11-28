@@ -1,4 +1,5 @@
 import Charts
+import Perception
 import SwiftUI
 
 struct PowerUsageView: View {
@@ -17,171 +18,192 @@ struct PowerUsageView: View {
     @State private var selectedBucketStart: Date?
 
     var body: some View {
-        let _ = powerUsage.revision
-        let snapshot = powerUsage.snapshot(
-            range: range,
-            selectedBucket: selectedBucketStart
-        )
-        let usesWattHours = (snapshot.buckets.map(\.totalMilliwattHours).max() ?? 0) >= 1000
-        let fgLabel = String(localized: "Foreground")
-        let bgLabel = String(localized: "Background")
-        let chartEntries = Self.makeChartEntries(
-            buckets: snapshot.buckets,
-            usesWattHours: usesWattHours,
-            fgLabel: fgLabel,
-            bgLabel: bgLabel
-        )
+        WithPerceptionTracking {
+            let _ = powerUsage.revision
+            let snapshot = powerUsage.snapshot(
+                range: range,
+                selectedBucket: selectedBucketStart
+            )
+            let usesWattHours = (snapshot.buckets.map(\.totalMilliwattHours).max() ?? 0) >= 1000
+            let fgLabel = String(localized: "Foreground")
+            let bgLabel = String(localized: "Background")
+            let chartEntries = Self.makeChartEntries(
+                buckets: snapshot.buckets,
+                usesWattHours: usesWattHours,
+                fgLabel: fgLabel,
+                bgLabel: bgLabel
+            )
 
-        Form {
-            Section {
-                Picker("Range", selection: $range) {
-                    Text("Last 24 Hours").tag(PowerUsageRange.day)
-                    Text("Last 10 Days").tag(PowerUsageRange.tenDays)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-
-                VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        if let selectedBucketStart,
-                           let bucket = snapshot.buckets.first(where: { $0.start == selectedBucketStart })
-                        {
-                            Text(Self.bucketLabel(for: bucket, range: range))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text("Total Energy")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Text(verbatim: Self.formatEnergy(snapshot.totalEnergyNanojoules))
-                            .font(.title2.weight(.semibold))
-                            .monospacedDigit()
-
-                        let fgText = String(localized: "Foreground \(Self.formatEnergy(snapshot.foregroundEnergyNanojoules))")
-                        let bgText = String(localized: "Background \(Self.formatEnergy(snapshot.backgroundEnergyNanojoules))")
-                        Text(verbatim: "\(fgText) · \(bgText)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
+            Form {
+                Section {
+                    Picker("Range", selection: $range) {
+                        Text("Last 24 Hours").tag(PowerUsageRange.day)
+                        Text("Last 10 Days").tag(PowerUsageRange.tenDays)
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
 
-                    Chart(chartEntries) { entry in
-                        let isSelected = selectedBucketStart == nil || selectedBucketStart == entry.start
-                        BarMark(
-                            x: .value("Time", entry.start ..< entry.end),
-                            y: .value("Energy", entry.value)
-                        )
-                        .foregroundStyle(by: .value("Activity", entry.category))
-                        .opacity(isSelected ? 1 : 0.3)
-                    }
-                    .chartForegroundStyleScale([
-                        fgLabel: Color.accentColor,
-                        bgLabel: Color.indigo,
-                    ])
-                    .chartLegend(.visible)
-                    .frame(height: 180)
-                    .chartYAxis {
-                        AxisMarks(position: .trailing) { axisValue in
-                            AxisGridLine()
-                            AxisValueLabel {
-                                if let v = axisValue.as(Double.self) {
-                                    let unit = usesWattHours ? "Wh" : "mWh"
-                                    Text(verbatim: "\(v.formatted(.number.precision(.fractionLength(0 ... 1)))) \(unit)")
-                                }
-                            }
-                        }
-                    }
-                    .chartXAxis {
-                        switch range {
-                        case .day:
-                            AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
-                                AxisGridLine()
-                                AxisTick()
-                                AxisValueLabel(format: .dateTime.hour())
-                            }
-                        case .tenDays:
-                            AxisMarks(values: .stride(by: .day, count: 2)) { _ in
-                                AxisGridLine()
-                                AxisTick()
-                                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                            }
-                        }
-                    }
-                    .chartOverlay { proxy in
-                        GeometryReader { geometry in
-                            Rectangle()
-                                .fill(.clear)
-                                .contentShape(Rectangle())
-                                .onTapGesture { location in
-                                    guard let plotFrame = proxy.plotFrame else { return }
-                                    let x = location.x - geometry[plotFrame].origin.x
-                                    guard x >= 0, x <= geometry[plotFrame].width,
-                                          let tappedDate: Date = proxy.value(atX: x)
-                                    else {
-                                        selectedBucketStart = nil
-                                        return
-                                    }
-                                    if let hit = snapshot.buckets.first(where: { tappedDate >= $0.start && tappedDate < $0.end }) {
-                                        selectedBucketStart = selectedBucketStart == hit.start ? nil : hit.start
-                                    } else {
-                                        selectedBucketStart = nil
-                                    }
-                                }
-                        }
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-
-            Section("Processes") {
-                if snapshot.processes.isEmpty {
-                    Text("No Power Usage Recorded")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(snapshot.processes) { item in
-                        HStack(alignment: .center, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(verbatim: item.process)
-                                    .lineLimit(1)
-                                Text(verbatim: Self.processSubtitle(for: item))
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            if let selectedBucketStart,
+                               let bucket = snapshot.buckets.first(where: { $0.start == selectedBucketStart })
+                            {
+                                Text(Self.bucketLabel(for: bucket, range: range))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                    .monospacedDigit()
+                            } else {
+                                Text("Total Energy")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
-                            Spacer()
-                            Text(verbatim: Self.formatShare(item.share))
+
+                            Text(verbatim: Self.formatEnergy(snapshot.totalEnergyNanojoules))
+                                .font(.title2.weight(.semibold))
+                                .monospacedDigit()
+
+                            let fgText = String(localized: "Foreground \(Self.formatEnergy(snapshot.foregroundEnergyNanojoules))")
+                            let bgText = String(localized: "Background \(Self.formatEnergy(snapshot.backgroundEnergyNanojoules))")
+                            Text(verbatim: "\(fgText) · \(bgText)")
+                                .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
+
+                        if #available(iOS 16, *) {
+                            chart(chartEntries, buckets: snapshot.buckets, usesWattHours: usesWattHours, fgLabel: fgLabel, bgLabel: bgLabel)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("Processes") {
+                    if snapshot.processes.isEmpty {
+                        Text("No Power Usage Recorded")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(snapshot.processes) { item in
+                            HStack(alignment: .center, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(verbatim: item.process)
+                                        .lineLimit(1)
+                                    Text(verbatim: Self.processSubtitle(for: item))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                }
+                                Spacer()
+                                Text(verbatim: Self.formatShare(item.share))
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                        }
                     }
                 }
             }
-        }
-        .navigationTitle("Power Usage")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button(role: .destructive) {
-                        selectedBucketStart = nil
-                        Task {
-                            await system.resetPowerUsage()
+            .navigationTitle("Power Usage")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Menu {
+                        Button(role: .destructive) {
+                            selectedBucketStart = nil
+                            Task {
+                                await system.resetPowerUsage()
+                            }
+                        } label: {
+                            Label("Reset Statistics", systemImage: "arrow.counterclockwise")
                         }
                     } label: {
-                        Label("Reset Statistics", systemImage: "arrow.counterclockwise")
+                        Label("Others", systemImage: "ellipsis")
                     }
-                } label: {
-                    Label("Others", systemImage: "ellipsis")
+                }
+            }
+            .onChangeCompat(of: range) {
+                selectedBucketStart = nil
+            }
+            .task {
+                await system.flushPowerUsage()
+            }
+        }
+    }
+
+    @available(iOS 16, *)
+    private func chart(
+        _ entries: [ChartEntry],
+        buckets: [PowerUsageBucket],
+        usesWattHours: Bool,
+        fgLabel: String,
+        bgLabel: String
+    ) -> some View {
+        Chart(entries) { entry in
+            let isSelected = selectedBucketStart == nil || selectedBucketStart == entry.start
+            BarMark(
+                x: .value("Time", entry.start ..< entry.end),
+                y: .value("Energy", entry.value)
+            )
+            .foregroundStyle(by: .value("Activity", entry.category))
+            .opacity(isSelected ? 1 : 0.3)
+        }
+        .chartForegroundStyleScale([
+            fgLabel: Color.accentColor,
+            bgLabel: Color.indigo,
+        ])
+        .chartLegend(.visible)
+        .frame(height: 180)
+        .chartYAxis {
+            AxisMarks(position: .trailing) { axisValue in
+                AxisGridLine()
+                AxisValueLabel {
+                    if let v = axisValue.as(Double.self) {
+                        let unit = usesWattHours ? "Wh" : "mWh"
+                        Text(verbatim: "\(v.formatted(.number.precision(.fractionLength(0 ... 1)))) \(unit)")
+                    }
                 }
             }
         }
-        .onChange(of: range) { _, _ in
-            selectedBucketStart = nil
+        .chartXAxis {
+            switch range {
+            case .day:
+                AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
+                    AxisGridLine()
+                    AxisTick()
+                    AxisValueLabel(format: .dateTime.hour())
+                }
+            case .tenDays:
+                AxisMarks(values: .stride(by: .day, count: 2)) { _ in
+                    AxisGridLine()
+                    AxisTick()
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                }
+            }
         }
-        .task {
-            await system.flushPowerUsage()
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                Rectangle()
+                    .fill(.clear)
+                    .contentShape(Rectangle())
+                    .onTapGesture { location in
+                        let plotFrame: CGRect
+                        if #available(iOS 17, *) {
+                            guard let anchor = proxy.plotFrame else { return }
+                            plotFrame = geometry[anchor]
+                        } else {
+                            plotFrame = geometry[proxy.plotAreaFrame]
+                        }
+                        let x = location.x - plotFrame.origin.x
+                        guard x >= 0, x <= plotFrame.width,
+                              let tappedDate: Date = proxy.value(atX: x)
+                        else {
+                            selectedBucketStart = nil
+                            return
+                        }
+                        if let hit = buckets.first(where: { tappedDate >= $0.start && tappedDate < $0.end }) {
+                            selectedBucketStart = selectedBucketStart == hit.start ? nil : hit.start
+                        } else {
+                            selectedBucketStart = nil
+                        }
+                    }
+            }
         }
     }
 
@@ -259,9 +281,16 @@ struct PowerUsageView: View {
             let ms = Double(microseconds) / 1000
             return "\(ms.formatted(.number.precision(.fractionLength(0)))) ms"
         }
-        return Duration.microseconds(Int64(clamping: microseconds)).formatted(
-            .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)
-        )
+        if #available(iOS 16, *) {
+            return Duration.microseconds(Int64(clamping: microseconds)).formatted(
+                .units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)
+            )
+        }
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.hour, .minute, .second]
+        formatter.unitsStyle = .short
+        formatter.maximumUnitCount = 2
+        return formatter.string(from: TimeInterval(microseconds) / 1_000_000)!
     }
 
     private static func formatShare(_ share: Double) -> String {

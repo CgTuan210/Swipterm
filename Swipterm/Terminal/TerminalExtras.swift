@@ -1,10 +1,10 @@
 import Combine
 import Foundation
 import GhosttyTerminal
-import Observation
+import Perception
 import UIKit
 
-@Observable
+@Perceptible
 final class TerminalExtras: NSObject,
     TerminalSurfaceTitleDelegate,
     TerminalSurfaceGridResizeDelegate,
@@ -20,17 +20,17 @@ final class TerminalExtras: NSObject,
     TerminalSurfaceClipboardConfirmationDelegate,
     TerminalSurfaceSearchDelegate
 {
-    @ObservationIgnored let state: TerminalViewState
-    @ObservationIgnored var onCommandKey: ((String, UIKeyModifierFlags) -> Bool)?
-    @ObservationIgnored var onOpenURL: ((String, TerminalOpenURLKind) -> Void)?
-    @ObservationIgnored var onPasteConfirmation: ((TerminalClipboardConfirmationRequest) -> Void)?
-    @ObservationIgnored var onDesktopNotification: ((String, String) -> Void)?
-    @ObservationIgnored var onNotificationFailure: ((any Error) -> Void)?
+    @PerceptionIgnored let state: TerminalViewState
+    @PerceptionIgnored var onCommandKey: ((String, UIKeyModifierFlags) -> Bool)?
+    @PerceptionIgnored var onOpenURL: ((String, TerminalOpenURLKind) -> Void)?
+    @PerceptionIgnored var onPasteConfirmation: ((TerminalClipboardConfirmationRequest) -> Void)?
+    @PerceptionIgnored var onDesktopNotification: ((String, String) -> Void)?
+    @PerceptionIgnored var onNotificationFailure: ((any Error) -> Void)?
 
     private(set) var title = ""
     private(set) var backgroundColor: TerminalColor
 
-    @ObservationIgnored private var cancellables: Set<AnyCancellable> = []
+    @PerceptionIgnored private var cancellables: Set<AnyCancellable> = []
 
     init(state: TerminalViewState) {
         self.state = state

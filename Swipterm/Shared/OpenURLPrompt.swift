@@ -1,4 +1,5 @@
 import CoreImage.CIFilterBuiltins
+import Perception
 import SafariServices
 import SwiftUI
 import UIKit
@@ -10,31 +11,34 @@ struct OpenURLPromptModifier: ViewModifier {
     @State private var webURL: SheetURL?
 
     func body(content: Content) -> some View {
-        content
-            .sheet(
-                item: Binding {
-                    system.pendingOpenURL.map(SheetURL.init)
-                } set: { item in
-                    if item == nil {
+        WithPerceptionTracking {
+            let item = system.pendingOpenURL.map(SheetURL.init)
+            content
+                .sheet(
+                    item: Binding {
+                        item
+                    } set: { item in
+                        if item == nil {
+                            system.pendingOpenURL = nil
+                        }
+                    },
+                    onDismiss: {
+                        if let pendingWebURL {
+                            webURL = pendingWebURL
+                            self.pendingWebURL = nil
+                        }
+                    }
+                ) { item in
+                    OpenURLSheet(url: item.url) { url in
+                        pendingWebURL = SheetURL(url: url)
                         system.pendingOpenURL = nil
                     }
-                },
-                onDismiss: {
-                    if let pendingWebURL {
-                        webURL = pendingWebURL
-                        self.pendingWebURL = nil
-                    }
                 }
-            ) { item in
-                OpenURLSheet(url: item.url) { url in
-                    pendingWebURL = SheetURL(url: url)
-                    system.pendingOpenURL = nil
+                .sheet(item: $webURL) { item in
+                    SafariView(url: item.url)
+                        .ignoresSafeArea()
                 }
-            }
-            .sheet(item: $webURL) { item in
-                SafariView(url: item.url)
-                    .ignoresSafeArea()
-            }
+        }
     }
 }
 
@@ -70,7 +74,7 @@ private struct OpenURLSheet: View {
         }
     }
 
-    private var activeDetents: Set<PresentationDetent> {
+    private var activeDetents: Set<SheetDetent> {
         if !path.isEmpty, sheetWidth > 0 {
             return [.height((navBarHeight + min(sheetWidth, 420)).rounded(.up))]
         }
@@ -81,7 +85,7 @@ private struct OpenURLSheet: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStackCompat(path: $path) {
             Form {
                 Section {
                     Text(url.absoluteString)
@@ -111,31 +115,30 @@ private struct OpenURLSheet: View {
                         }
                     }
 
-                    NavigationLink(value: Route.qrCode) {
+                    NavigationLinkCompat(value: Route.qrCode, path: $path) {
                         Label("QR Code", systemImage: "qrcode")
                     }
                 }
             }
-            .contentMargins(.top, 0, for: .scrollContent)
-            .listSectionSpacing(12)
-            .scrollBounceBehavior(.basedOnSize)
+            .scrollContentMarginsCompat(.top, 0)
+            .listSectionSpacingCompat(12)
+            .scrollBounceBasedOnSizeCompat()
             .modifier(FormHeightReaderModifier(formHeight: $formHeight, navBarHeight: $navBarHeight))
             .navigationTitle("Open URL")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: Route.self) { route in
+            .navigationDestinationCompat(for: Route.self, path: $path) { route in
                 switch route {
                 case .qrCode:
                     URLQRCodeView(url: url)
                 }
             }
         }
-        .onGeometryChange(for: CGFloat.self) { proxy in
+        .onGeometryChangeCompat(for: CGFloat.self) { proxy in
             proxy.size.width
         } action: { newWidth in
             sheetWidth = newWidth
         }
-        .presentationDetents(activeDetents)
-        .presentationDragIndicator(.visible)
+        .presentationDetentsCompat(activeDetents, dragIndicator: .visible)
     }
 }
 

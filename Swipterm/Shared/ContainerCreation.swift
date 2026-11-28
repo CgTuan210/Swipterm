@@ -1,8 +1,8 @@
 import Foundation
-import Observation
+import Perception
 import SwiptermKit
 
-@Observable
+@Perceptible
 final class ContainerCreation: Identifiable {
     nonisolated enum Request: Sendable {
         struct Creation: Sendable {
@@ -72,7 +72,7 @@ final class ContainerCreation: Identifiable {
         }
     }
 
-    private static let outputDrainTimeout = Duration.seconds(1)
+    private static let outputDrainTimeout: TimeInterval = 1
     private nonisolated static let installMetadataName = "metadata.json"
 
     let id: String
@@ -82,12 +82,12 @@ final class ContainerCreation: Identifiable {
     private(set) var attempt = 0
     private(set) var console = ConsoleBuffer()
 
-    @ObservationIgnored private let job: Job
-    @ObservationIgnored private let store: ContainerStore
-    @ObservationIgnored private let system: LinuxSystem
-    @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var terminal: LinuxTerminal?
-    @ObservationIgnored private var terminalSize = LinuxTerminal.Size(columns: 40, rows: 24)
+    @PerceptionIgnored private let job: Job
+    @PerceptionIgnored private let store: ContainerStore
+    @PerceptionIgnored private let system: LinuxSystem
+    @PerceptionIgnored private var task: Task<Void, Never>?
+    @PerceptionIgnored private var terminal: LinuxTerminal?
+    @PerceptionIgnored private var terminalSize = LinuxTerminal.Size(columns: 40, rows: 24)
 
     init(job: Job, name: String, store: ContainerStore, system: LinuxSystem) {
         id = job.id
@@ -198,14 +198,14 @@ final class ContainerCreation: Identifiable {
         var metadata: ContainerMetadata
         if let source = job.source, !LinuxRootImage.isInstalled(at: root) {
             let directory = ContainerStore.installDirectoryURL(for: id)
-            let imageURL = directory.appending(path: "root", directoryHint: .isDirectory)
+            let imageURL = directory.appendingPathComponent("root", isDirectory: true)
             if !LinuxRootImage.isInstalled(at: imageURL) {
                 try await buildImage(from: source, at: imageURL, console: console)
             }
             metadata = try await Task.detached {
                 let metadata = try JSONDecoder().decode(
                     ContainerMetadata.self,
-                    from: Data(contentsOf: directory.appending(path: Self.installMetadataName))
+                    from: Data(contentsOf: directory.appendingPathComponent(Self.installMetadataName))
                 )
                 try ContainerStore.saveMetadata(metadata, root: imageURL)
                 return metadata
@@ -227,8 +227,8 @@ final class ContainerCreation: Identifiable {
 
     private func buildImage(from source: Job.Source, at imageURL: URL, console: ConsoleBuffer) async throws {
         let directory = imageURL.deletingLastPathComponent()
-        let archiveURL = directory.appending(path: "archive" + Self.archiveExtension(of: source.archiveName))
-        if !FileManager.default.fileExists(atPath: archiveURL.path(percentEncoded: false)) {
+        let archiveURL = directory.appendingPathComponent("archive" + Self.archiveExtension(of: source.archiveName))
+        if !FileManager.default.fileExists(atPath: archiveURL.path) {
             try await fetchArchive(source, to: archiveURL, console: console)
             try Task.checkCancellation()
         }
@@ -266,7 +266,7 @@ final class ContainerCreation: Identifiable {
             metadata = try JSONDecoder().decode(ContainerMetadata.self, from: exported)
         }
         try JSONEncoder().encode(metadata).write(
-            to: directory.appending(path: Self.installMetadataName),
+            to: directory.appendingPathComponent(Self.installMetadataName),
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
         )
 
@@ -280,10 +280,10 @@ final class ContainerCreation: Identifiable {
         case let .catalog(release):
             console.appendStep(String(localized: "Downloading Image"))
             let url = release.archiveURL
-            try await download(url, to: destination, name: url.host()!, console: console)
+            try await download(url, to: destination, name: url.host!, console: console)
         case let .remoteArchive(url):
             console.appendStep(String(localized: "Downloading Archive"))
-            try await download(url, to: destination, name: url.host()!, console: console)
+            try await download(url, to: destination, name: url.host!, console: console)
         case let .localArchive(bookmark, _):
             console.appendStep(String(localized: "Copying Archive"))
             try await Task.detached {
@@ -307,8 +307,8 @@ final class ContainerCreation: Identifiable {
         console: ConsoleBuffer
     ) async throws {
         console.appendStep(String(localized: "Installing Kernel"))
-        let packageDirectory = directory.appending(path: "kernel", directoryHint: .isDirectory)
-        let indexDirectory = directory.appending(path: "kernel-index", directoryHint: .isDirectory)
+        let packageDirectory = directory.appendingPathComponent("kernel", isDirectory: true)
+        let indexDirectory = directory.appendingPathComponent("kernel-index", isDirectory: true)
         try FileManager.default.createDirectory(at: indexDirectory, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: packageDirectory, withIntermediateDirectories: true)
         defer {
@@ -316,14 +316,14 @@ final class ContainerCreation: Identifiable {
         }
         let bootstrap = KernelBootstrap(distribution: distribution, release: release)
         let packages = try await bootstrap.packages { url in
-            let destination = indexDirectory.appending(path: "\(UUID().uuidString)-\(url.lastPathComponent)")
+            let destination = indexDirectory.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
             try await self.download(url, to: destination, name: url.lastPathComponent, console: console)
             return destination
         }
         var files: [URL] = []
         for package in packages {
-            let file = packageDirectory.appending(path: package.url.lastPathComponent)
-            if !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
+            let file = packageDirectory.appendingPathComponent(package.url.lastPathComponent)
+            if !FileManager.default.fileExists(atPath: file.path) {
                 try await download(package.url, to: file, name: package.url.lastPathComponent, console: console)
             }
             files.append(file)
@@ -341,7 +341,7 @@ final class ContainerCreation: Identifiable {
     private func download(_ url: URL, to destination: URL, name: String, console: ConsoleBuffer) async throws {
         let partial = destination.appendingPathExtension("partial")
         let epoch = console.progressEpoch
-        let start = ContinuousClock.now
+        let start = ProcessInfo.processInfo.systemUptime
         defer {
             console.endProgress()
         }
@@ -361,15 +361,15 @@ final class ContainerCreation: Identifiable {
         _ body: (@escaping @Sendable (Double) -> Void) async throws -> Result
     ) async throws -> Result {
         let epoch = console.progressEpoch
-        let start = ContinuousClock.now
+        let start = ProcessInfo.processInfo.systemUptime
         let result = try await body { fraction in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    console.updateProgress(.extraction(name: name, fraction: fraction, elapsed: start.duration(to: .now)), epoch: epoch)
+                    console.updateProgress(.extraction(name: name, fraction: fraction, elapsed: ProcessInfo.processInfo.systemUptime - start), epoch: epoch)
                 }
             }
         }
-        console.updateProgress(.extraction(name: name, fraction: 1, elapsed: start.duration(to: .now)), epoch: epoch)
+        console.updateProgress(.extraction(name: name, fraction: 1, elapsed: ProcessInfo.processInfo.systemUptime - start), epoch: epoch)
         console.endProgress()
         return result
     }
@@ -458,7 +458,7 @@ final class ContainerCreation: Identifiable {
             throw error
         }
         let drainDeadline = Task {
-            try? await Task.sleep(for: Self.outputDrainTimeout)
+            try? await Task.sleep(seconds: Self.outputDrainTimeout)
             terminal.close()
         }
         await output.value

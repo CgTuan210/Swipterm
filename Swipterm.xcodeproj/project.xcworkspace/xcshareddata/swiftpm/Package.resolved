@@ -1,5 +1,5 @@
 {
-  "originHash" : "32dc860918030c952cd5f3dc57e5e2566df39565c449aa22cd2b89fc741db1f9",
+  "originHash" : "058e74bb86b4fda37094bf77bbef9eac3003acf8149971157c5532e5f0a56ed5",
   "pins" : [
     {
       "identity" : "displaylink",
@@ -29,12 +29,39 @@
       }
     },
     {
+      "identity" : "swift-issue-reporting",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/pointfreeco/swift-issue-reporting",
+      "state" : {
+        "revision" : "b23bb4493c439d3e05152bc167014235ba3d47fc",
+        "version" : "2.1.2"
+      }
+    },
+    {
+      "identity" : "swift-perception",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/pointfreeco/swift-perception",
+      "state" : {
+        "revision" : "597afd46249f4a71885b95d26b26cc5b893daf32",
+        "version" : "2.0.12"
+      }
+    },
+    {
+      "identity" : "swift-syntax",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-syntax",
+      "state" : {
+        "revision" : "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf",
+        "version" : "604.0.0"
+      }
+    },
+    {
       "identity" : "swiptermkit",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swipt-automation/SwiptermKit",
       "state" : {
-        "revision" : "d0fd0be563e6b55bc4efea16b6f76debc019d2dc",
-        "version" : "0.2.2026112801"
+        "revision" : "ff34d13f64d77c19602a7fcb11ddb2ffc606f062",
+        "version" : "0.2.2026112803"
       }
     }
   ],

@@ -1,9 +1,9 @@
 import CoreLocation
 import Foundation
-import Observation
+import Perception
 import UIKit
 
-@Observable
+@Perceptible
 final class HostLocation: NSObject {
     nonisolated enum Accuracy: String, Comparable, Sendable {
         case reduced
@@ -103,8 +103,8 @@ final class HostLocation: NSObject {
 
     private static let precisePurposeKey = "PreciseLocation"
     private static let recentFixAge: TimeInterval = 10
-    private static let refinementTimeout = Duration.seconds(5)
-    private static let requestTimeout = Duration.seconds(15)
+    private static let refinementTimeout: TimeInterval = 5
+    private static let requestTimeout: TimeInterval = 15
 
     private(set) var authorization: CLAuthorizationStatus
     private(set) var accuracyAuthorization: CLAccuracyAuthorization
@@ -116,18 +116,18 @@ final class HostLocation: NSObject {
     }
 
     var isPresentingDeniedAlert = false
-    @ObservationIgnored var isSettingsVisible = false
-    @ObservationIgnored var onBackgroundKeepAliveChange: (() -> Void)?
+    @PerceptionIgnored var isSettingsVisible = false
+    @PerceptionIgnored var onBackgroundKeepAliveChange: (() -> Void)?
 
-    @ObservationIgnored private let manager = CLLocationManager()
-    @ObservationIgnored private let settings: AppSettings
-    @ObservationIgnored private var isUpdating = false
-    @ObservationIgnored private var isContainerActive = false
-    @ObservationIgnored private var requestedAlwaysUpgrade = false
-    @ObservationIgnored private var pendingUICaffeinateAuthorization = false
-    @ObservationIgnored private var authorizationWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
-    @ObservationIgnored private var leases: [UUID: Lease] = [:]
-    @ObservationIgnored private var singleRequests: [UUID: SingleRequest] = [:]
+    @PerceptionIgnored private let manager = CLLocationManager()
+    @PerceptionIgnored private let settings: AppSettings
+    @PerceptionIgnored private var isUpdating = false
+    @PerceptionIgnored private var isContainerActive = false
+    @PerceptionIgnored private var requestedAlwaysUpgrade = false
+    @PerceptionIgnored private var pendingUICaffeinateAuthorization = false
+    @PerceptionIgnored private var authorizationWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    @PerceptionIgnored private var leases: [UUID: Lease] = [:]
+    @PerceptionIgnored private var singleRequests: [UUID: SingleRequest] = [:]
 
     init(settings: AppSettings) {
         self.settings = settings
@@ -231,7 +231,7 @@ final class HostLocation: NSObject {
                 let request = SingleRequest()
                 request.continuation = continuation
                 request.timeoutTask = Task {
-                    try? await Task.sleep(for: Self.requestTimeout)
+                    try? await Task.sleep(seconds: Self.requestTimeout)
                     guard !Task.isCancelled else { return }
                     if let candidate = singleRequests[requestID]!.bestCandidate {
                         completeSingleRequest(requestID, with: .success(candidate))
@@ -255,7 +255,7 @@ final class HostLocation: NSObject {
                         } else {
                             active.bestCandidate = (location, accuracyAuth)
                             active.fallbackTask = Task {
-                                try? await Task.sleep(for: Self.refinementTimeout)
+                                try? await Task.sleep(seconds: Self.refinementTimeout)
                                 guard !Task.isCancelled else { return }
                                 self.completeSingleRequest(requestID, with: .success(self.singleRequests[requestID]!.bestCandidate!))
                             }

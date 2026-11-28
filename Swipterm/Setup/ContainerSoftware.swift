@@ -58,19 +58,19 @@ nonisolated enum DeveloperTool: String, Codable, CaseIterable, Sendable {
     case python
     case rust
 
-    var displayName: LocalizedStringResource {
+    var displayName: String {
         switch self {
-        case .buildEssentials: "Build Essentials"
-        case .docker: "Docker"
-        case .git: "Git"
-        case .gnupg: "GnuPG"
-        case .node: "Node.js"
-        case .npm: "npm"
-        case .pnpm: "pnpm"
-        case .bun: "Bun"
-        case .go: "Go"
-        case .python: "Python"
-        case .rust: "Rust"
+        case .buildEssentials: String(localized: "Build Essentials")
+        case .docker: String(localized: "Docker")
+        case .git: String(localized: "Git")
+        case .gnupg: String(localized: "GnuPG")
+        case .node: String(localized: "Node.js")
+        case .npm: String(localized: "npm")
+        case .pnpm: String(localized: "pnpm")
+        case .bun: String(localized: "Bun")
+        case .go: String(localized: "Go")
+        case .python: String(localized: "Python")
+        case .rust: String(localized: "Rust")
         }
     }
 

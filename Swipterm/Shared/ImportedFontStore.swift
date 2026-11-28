@@ -1,12 +1,12 @@
 import CoreText
 import Foundation
-import Observation
+import Perception
 
-@Observable
+@Perceptible
 final class ImportedFontStore {
     private(set) var fonts: [ImportedFont] = []
 
-    private let directory = URL.applicationSupportDirectory.appending(path: "Fonts", directoryHint: .isDirectory)
+    private let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Fonts", isDirectory: true)
     private var bootstrapTask: Task<Void, Never>?
     private let settings: AppSettings
 
@@ -88,11 +88,11 @@ final class ImportedFontStore {
     private nonisolated static func uniqueDestination(in directory: URL, basedOn sourceURL: URL) -> URL {
         let baseName = sourceURL.deletingPathExtension().lastPathComponent
         let pathExtension = sourceURL.pathExtension
-        var candidate = directory.appending(path: sourceURL.lastPathComponent)
+        var candidate = directory.appendingPathComponent(sourceURL.lastPathComponent)
         var counter = 1
-        while FileManager.default.fileExists(atPath: candidate.path(percentEncoded: false)) {
+        while FileManager.default.fileExists(atPath: candidate.path) {
             let name = pathExtension.isEmpty ? "\(baseName) (\(counter))" : "\(baseName) (\(counter)).\(pathExtension)"
-            candidate = directory.appending(path: name)
+            candidate = directory.appendingPathComponent(name)
             counter += 1
         }
         return candidate

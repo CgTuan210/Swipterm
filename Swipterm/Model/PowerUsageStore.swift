@@ -1,6 +1,6 @@
 import Foundation
 import GRDB
-import Observation
+import Perception
 import SwiptermKit
 
 nonisolated enum PowerUsageRange: String, CaseIterable, Sendable {
@@ -60,7 +60,7 @@ nonisolated struct PowerUsageSnapshot: Equatable, Sendable {
     }
 }
 
-@Observable
+@Perceptible
 final class PowerUsageStore {
     private nonisolated struct Row: FetchableRecord {
         let bucket: Int64
@@ -82,7 +82,7 @@ final class PowerUsageStore {
     private static let retentionSeconds: Int64 = 14 * 86400
 
     private(set) var revision: UInt64 = 0
-    @ObservationIgnored private let database: DatabaseQueue
+    @PerceptionIgnored private let database: DatabaseQueue
 
     init(database: DatabaseQueue) {
         self.database = database

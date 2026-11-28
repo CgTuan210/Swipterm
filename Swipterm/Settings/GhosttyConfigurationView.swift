@@ -1,48 +1,51 @@
+import Perception
 import SwiftUI
 
 struct GhosttyConfigurationView: View {
-    @Bindable var settings: AppSettings
+    @Perception.Bindable var settings: AppSettings
     @State private var lightPickerTheme: String?
     @State private var darkPickerTheme: String?
 
     var body: some View {
-        Form {
-            schemeSection(
-                "Light Configuration",
-                scheme: .light,
-                theme: $settings.lightTheme,
-                pickerTheme: $lightPickerTheme,
-                defaultTheme: AppSettings.defaultLightTheme
-            )
-            schemeSection(
-                "Dark Configuration",
-                scheme: .dark,
-                theme: $settings.darkTheme,
-                pickerTheme: $darkPickerTheme,
-                defaultTheme: AppSettings.defaultDarkTheme
-            )
-            Section("Font Configuration") {
-                NavigationLink {
-                    FontPickerView(selection: $settings.fontFamily)
-                } label: {
-                    LabeledContent("Font") {
-                        if settings.fontFamily.isEmpty {
-                            Text("Follow Theme")
-                        } else {
-                            Text(settings.fontFamily)
+        WithPerceptionTracking {
+            Form {
+                schemeSection(
+                    "Light Configuration",
+                    scheme: .light,
+                    theme: $settings.lightTheme,
+                    pickerTheme: $lightPickerTheme,
+                    defaultTheme: AppSettings.defaultLightTheme
+                )
+                schemeSection(
+                    "Dark Configuration",
+                    scheme: .dark,
+                    theme: $settings.darkTheme,
+                    pickerTheme: $darkPickerTheme,
+                    defaultTheme: AppSettings.defaultDarkTheme
+                )
+                Section("Font Configuration") {
+                    NavigationLink {
+                        FontPickerView(selection: $settings.fontFamily)
+                    } label: {
+                        LabeledContentCompat("Font") {
+                            if settings.fontFamily.isEmpty {
+                                Text("Follow Theme")
+                            } else {
+                                Text(settings.fontFamily)
+                            }
+                        }
+                    }
+                    Stepper(value: $settings.fontSize, in: 8 ... 32, step: 1) {
+                        LabeledContentCompat("Size") {
+                            Text(Int(settings.fontSize), format: .number)
+                                .monospacedDigit()
                         }
                     }
                 }
-                Stepper(value: $settings.fontSize, in: 8 ... 32, step: 1) {
-                    LabeledContent("Size") {
-                        Text(Int(settings.fontSize), format: .number)
-                            .monospacedDigit()
-                    }
-                }
             }
+            .navigationTitle("Ghostty Configuration")
+            .navigationBarTitleDisplayMode(.inline)
         }
-        .navigationTitle("Ghostty Configuration")
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func schemeSection(
@@ -57,7 +60,7 @@ struct GhosttyConfigurationView: View {
             NavigationLink {
                 ThemePickerView(scheme: scheme, selection: theme)
             } label: {
-                LabeledContent("Theme", value: isCustom ? pickerTheme.wrappedValue ?? defaultTheme : theme.wrappedValue)
+                LabeledContentCompat("Theme", value: isCustom ? pickerTheme.wrappedValue ?? defaultTheme : theme.wrappedValue)
             }
             .disabled(isCustom)
             Toggle("Custom Configuration", isOn: Binding {

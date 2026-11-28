@@ -28,7 +28,7 @@ struct SymbolPickerView: View {
     }
 
     private var categoryBar: some View {
-        ScrollView(.horizontal) {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(SymbolCatalog.categories) { item in
                     let isSelected = category == item.key
@@ -36,7 +36,7 @@ struct SymbolPickerView: View {
                         category = item.key
                     } label: {
                         Label {
-                            Text(item.name)
+                            Text(String(localized: item.name))
                         } icon: {
                             Image(systemName: item.icon)
                         }
@@ -55,7 +55,6 @@ struct SymbolPickerView: View {
             .padding(.horizontal)
             .padding(.vertical, 8)
         }
-        .scrollIndicators(.hidden)
         .background(.bar)
     }
 }
@@ -74,7 +73,7 @@ private nonisolated enum SymbolCatalog {
     struct Category: Identifiable, Sendable {
         let key: String
         let icon: String
-        let name: LocalizedStringResource
+        let name: String.LocalizationValue
 
         var id: String {
             key
@@ -83,7 +82,7 @@ private nonisolated enum SymbolCatalog {
 
     private static let bundle = Bundle(identifier: "com.apple.CoreGlyphs")!
 
-    private static let categoryNames: [String: LocalizedStringResource] = [
+    private static let categoryNames: [String: String.LocalizationValue] = [
         "all": "All",
         "whatsnew": "What’s New",
         "communication": "Communication",

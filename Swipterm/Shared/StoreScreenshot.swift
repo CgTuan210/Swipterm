@@ -1,5 +1,6 @@
 #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
     import Foundation
+    import Perception
     import SwiftUI
 
     enum StoreScreenshot: String {
@@ -46,12 +47,17 @@
         }()
     }
 
-    @Observable
+    @Perceptible
     final class StoreScreenshotLocalization {
         var locale = Locale.current
 
         var direction: LayoutDirection {
-            locale.language.characterDirection == .rightToLeft ? .rightToLeft : .leftToRight
+            let isRTL = if #available(iOS 16, *) {
+                locale.language.characterDirection == .rightToLeft
+            } else {
+                Locale.characterDirection(forLanguage: locale.languageCode ?? locale.identifier) == .rightToLeft
+            }
+            return isRTL ? .rightToLeft : .leftToRight
         }
     }
 

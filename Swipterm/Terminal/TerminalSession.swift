@@ -2,12 +2,12 @@ import Combine
 import Foundation
 import GhosttyTerminal
 import GhosttyTheme
-import Observation
+import Perception
 import SwiptermKit
 import UIKit
 import UserNotifications
 
-@Observable
+@Perceptible
 final class TerminalSession: Identifiable {
     enum Phase: Equatable {
         case starting
@@ -32,15 +32,15 @@ final class TerminalSession: Identifiable {
     private(set) var phase: Phase = .starting
     private(set) var hasVisibleOutput = false
 
-    @ObservationIgnored var onCleanExit: (() -> Void)?
+    @PerceptionIgnored var onCleanExit: (() -> Void)?
 
-    @ObservationIgnored let services: AppServices
-    @ObservationIgnored private let session: InMemoryTerminalSession
-    @ObservationIgnored private let relay: TerminalRelay
-    @ObservationIgnored private let startedAt = ContinuousClock.now
-    @ObservationIgnored private var startTask: Task<Void, Never>?
-    @ObservationIgnored private var isClosed = false
-    @ObservationIgnored private var cancellables: Set<AnyCancellable> = []
+    @PerceptionIgnored let services: AppServices
+    @PerceptionIgnored private let session: InMemoryTerminalSession
+    @PerceptionIgnored private let relay: TerminalRelay
+    @PerceptionIgnored private let startedAt = ProcessInfo.processInfo.systemUptime
+    @PerceptionIgnored private var startTask: Task<Void, Never>?
+    @PerceptionIgnored private var isClosed = false
+    @PerceptionIgnored private var cancellables: Set<AnyCancellable> = []
 
     init(number: Int, shortcut: TerminalShortcut?, services: AppServices) {
         self.number = number
@@ -192,7 +192,7 @@ final class TerminalSession: Identifiable {
 
     private func didTerminate(_ termination: LinuxProcess.Termination) {
         guard !isClosed else { return }
-        let runtime = UInt64((ContinuousClock.now - startedAt) / .milliseconds(1))
+        let runtime = UInt64((ProcessInfo.processInfo.systemUptime - startedAt) * 1000)
         switch termination {
         case let .exited(code):
             session.finish(exitCode: UInt32(code), runtimeMilliseconds: runtime)

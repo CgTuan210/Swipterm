@@ -17,7 +17,7 @@ struct TerminalSurfaceView: View {
             isActive: isActive,
             isVisible: isVisible
         )
-        .onChange(of: colorScheme, initial: true) {
+        .onChangeCompat(of: colorScheme, initial: true) { colorScheme in
             state.adopt(colorScheme: colorScheme)
         }
     }
@@ -275,7 +275,7 @@ struct TerminalSurfaceView: View {
             guard wasQuiet || blankSliceBefore != nil || !isKeyboardVisible else { return }
             pendingKeyboardToggleTask?.cancel()
             pendingKeyboardToggleTask = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(80))
+                try? await Task.sleep(seconds: 0.08)
                 guard !Task.isCancelled,
                       let self,
                       wantsFocus,
@@ -286,7 +286,7 @@ struct TerminalSurfaceView: View {
                     && initialActivity != nil
                     && readOutputActivity?().currentOutputCount != initialActivity?.outputCountBeforeInput
                 if !reactedEarly {
-                    try? await Task.sleep(for: .milliseconds(220))
+                    try? await Task.sleep(seconds: 0.22)
                     guard !Task.isCancelled,
                           wantsFocus,
                           window != nil,
@@ -539,7 +539,7 @@ struct TerminalSurfaceView: View {
                             accessoryArrowRepeatTask?.cancel()
                             accessoryArrowDidRepeat = false
                             accessoryArrowRepeatTask = Task { [weak self, weak button] in
-                                try? await Task.sleep(for: .milliseconds(350))
+                                try? await Task.sleep(seconds: 0.35)
                                 guard !Task.isCancelled,
                                       let self,
                                       let button,
@@ -559,7 +559,7 @@ struct TerminalSurfaceView: View {
                                     }
                                     _ = withSuperInput { _ = sendKey(arrowKey, modifiers: modifiers) }
                                     forgetTypedText()
-                                    try? await Task.sleep(for: .milliseconds(50))
+                                    try? await Task.sleep(seconds: 0.05)
                                 }
                             }
                         }, for: .touchDown)

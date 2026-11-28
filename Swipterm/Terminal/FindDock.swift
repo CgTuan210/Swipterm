@@ -1,3 +1,4 @@
+import Perception
 import SwiftUI
 import UIKit
 
@@ -10,26 +11,30 @@ struct FindDock: View {
     private static let floatingWidthRange: ClosedRange<CGFloat> = 560 ... 840
 
     var body: some View {
-        ZStack {
-            if search.isPresented {
-                placed
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.primary)
-                    .transition(.opacity)
+        WithPerceptionTracking {
+            ZStack {
+                if search.isPresented {
+                    placed
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.primary)
+                        .transition(.opacity)
+                }
             }
+            .animation(isFloating ? .snappyCompat() : nil, value: search.isPresented)
         }
-        .animation(isFloating ? .snappy : nil, value: search.isPresented)
     }
 
     @ViewBuilder
     private var placed: some View {
         if isFloating {
             GeometryReader { proxy in
-                controls
-                    .frame(maxWidth: Self.floatingWidth(in: proxy.size.width))
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                WithPerceptionTracking {
+                    controls
+                        .frame(maxWidth: Self.floatingWidth(in: proxy.size.width))
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                }
             }
         } else {
             controls
@@ -57,7 +62,7 @@ struct FindDock: View {
                 HStack(spacing: 0) {
                     FindHistoryMenu(search: search)
                         .frame(height: Self.controlSize)
-                    FindField(search: search)
+                    FindField(search: search, query: search.query, focusRequest: search.focusRequest)
                         .frame(height: Self.controlSize)
                     FindStatus(search: search)
                 }
@@ -75,13 +80,19 @@ struct FindDock: View {
 }
 
 private struct FindGlassContainer<Content: View>: View {
-    @ViewBuilder var content: () -> Content
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
 
     var body: some View {
         if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 8, content: content)
+            GlassEffectContainer(spacing: 8) {
+                content
+            }
         } else {
-            content()
+            content
         }
     }
 }
@@ -102,40 +113,42 @@ private struct FindHistoryMenu: View {
     private let history = FindHistory.shared
 
     var body: some View {
-        Menu {
-            if history.queries.isEmpty {
-                Button("No Recent Searches") {}
-                    .disabled(true)
-            } else {
-                Section("Recent Searches") {
-                    ForEach(history.queries, id: \.self) { query in
-                        Button {
-                            search.search(for: query)
-                        } label: {
-                            Text(verbatim: query)
+        WithPerceptionTracking {
+            Menu {
+                if history.queries.isEmpty {
+                    Button("No Recent Searches") {}
+                        .disabled(true)
+                } else {
+                    Section("Recent Searches") {
+                        ForEach(history.queries, id: \.self) { query in
+                            Button {
+                                search.search(for: query)
+                            } label: {
+                                Text(verbatim: query)
+                            }
                         }
                     }
+                    Button(role: .destructive, action: history.removeAll) {
+                        Label("Clear Recent Searches", systemImage: "trash")
+                    }
                 }
-                Button(role: .destructive, action: history.removeAll) {
-                    Label("Clear Recent Searches", systemImage: "trash")
+            } label: {
+                HStack(spacing: 2) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.body.weight(.medium))
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .imageScale(.small)
+                        .foregroundStyle(.secondary)
                 }
+                .padding(.leading, 12)
+                .padding(.trailing, 8)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
             }
-        } label: {
-            HStack(spacing: 2) {
-                Image(systemName: "magnifyingglass")
-                    .font(.body.weight(.medium))
-                Image(systemName: "chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .imageScale(.small)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.leading, 12)
-            .padding(.trailing, 8)
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityLabel("Recent Searches")
         }
-        .fixedSize(horizontal: true, vertical: false)
-        .accessibilityLabel("Recent Searches")
     }
 }
 
@@ -143,14 +156,16 @@ private struct FindStatus: View {
     let search: TerminalSearch
 
     var body: some View {
-        if let text {
-            text
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 4)
+        WithPerceptionTracking {
+            if let text {
+                text
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 4)
+            }
         }
     }
 
@@ -172,15 +187,17 @@ private struct FindStepper: View {
     let controlSize: CGFloat
 
     var body: some View {
-        Group {
-            FindBarButton(symbol: "chevron.up", label: "Find Next", size: controlSize) {
-                search.navigate(.older)
+        WithPerceptionTracking {
+            Group {
+                FindBarButton(symbol: "chevron.up", label: "Find Next", size: controlSize) {
+                    search.navigate(.older)
+                }
+                FindBarButton(symbol: "chevron.down", label: "Find Previous", size: controlSize) {
+                    search.navigate(.newer)
+                }
             }
-            FindBarButton(symbol: "chevron.down", label: "Find Previous", size: controlSize) {
-                search.navigate(.newer)
-            }
+            .disabled(search.query.isEmpty)
         }
-        .disabled(search.query.isEmpty)
     }
 }
 
@@ -203,6 +220,8 @@ private struct FindBarButton: View {
 
 private struct FindField: UIViewRepresentable {
     let search: TerminalSearch
+    let query: String
+    let focusRequest: Int
 
     func makeUIView(context: Context) -> Field {
         let field = Field(frame: .zero)
@@ -215,7 +234,9 @@ private struct FindField: UIViewRepresentable {
         field.smartDashesType = .no
         field.smartQuotesType = .no
         field.smartInsertDeleteType = .no
-        field.inlinePredictionType = .no
+        if #available(iOS 17, *) {
+            field.inlinePredictionType = .no
+        }
         field.returnKeyType = .search
         field.enablesReturnKeyAutomatically = true
         field.clearButtonMode = .whileEditing
@@ -232,9 +253,8 @@ private struct FindField: UIViewRepresentable {
 
     func updateUIView(_ field: Field, context: Context) {
         context.coordinator.search = search
-        _ = search.focusRequest
-        if field.markedTextRange == nil, field.text != search.query {
-            field.text = search.query
+        if field.markedTextRange == nil, field.text != query {
+            field.text = query
         }
         if search.takeFieldFocusRequest() {
             field.takeFocus()

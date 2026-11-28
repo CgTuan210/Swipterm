@@ -1,9 +1,9 @@
 import Foundation
-import Observation
+import Perception
 import SwiptermKit
 import UIKit
 
-@Observable
+@Perceptible
 final class LinuxSystem {
     enum State: Equatable {
         case checking
@@ -30,10 +30,10 @@ final class LinuxSystem {
         let process: LinuxProcess
     }
 
-    static let loginTimeout = Duration.seconds(300)
-    private static let haltReasonTimeout = Duration.seconds(5)
+    static let loginTimeout: TimeInterval = 300
+    private static let haltReasonTimeout: TimeInterval = 5
     private static let maxBootReboots = 2
-    private static let usageCheckpointInterval = Duration.seconds(120)
+    private static let usageCheckpointInterval: TimeInterval = 120
     private static let usageCheckpointMinimumCPUNanoseconds: UInt64 = 100_000_000
 
     private(set) var state: State = .checking {
@@ -47,16 +47,16 @@ final class LinuxSystem {
     var onWillShutdown: (() -> Void)?
 
     private var runtime: LinuxRuntime?
-    @ObservationIgnored private var auxiliaryRuntime: LinuxRuntime?
-    @ObservationIgnored private var machineBusy = false
-    @ObservationIgnored private var machineWaiters: [CheckedContinuation<Void, Never>] = []
-    @ObservationIgnored private var runningWaiters: [UUID: CheckedContinuation<Void, any Error>] = [:]
-    @ObservationIgnored private var awaitingBootReadiness = false
-    @ObservationIgnored private var bootHalt: LinuxRuntime.HaltReason?
-    @ObservationIgnored private var bootHaltWaiter: (boot: UInt64, continuation: CheckedContinuation<Void, Never>)?
-    @ObservationIgnored private var bootCount: UInt64 = 0
-    @ObservationIgnored private var runtimeBoot: UInt64 = 0
-    @ObservationIgnored private var consoleBoot: UInt64 = 0
+    @PerceptionIgnored private var auxiliaryRuntime: LinuxRuntime?
+    @PerceptionIgnored private var machineBusy = false
+    @PerceptionIgnored private var machineWaiters: [CheckedContinuation<Void, Never>] = []
+    @PerceptionIgnored private var runningWaiters: [UUID: CheckedContinuation<Void, any Error>] = [:]
+    @PerceptionIgnored private var awaitingBootReadiness = false
+    @PerceptionIgnored private var bootHalt: LinuxRuntime.HaltReason?
+    @PerceptionIgnored private var bootHaltWaiter: (boot: UInt64, continuation: CheckedContinuation<Void, Never>)?
+    @PerceptionIgnored private var bootCount: UInt64 = 0
+    @PerceptionIgnored private var runtimeBoot: UInt64 = 0
+    @PerceptionIgnored private var consoleBoot: UInt64 = 0
     private var bootstrapped = false
     private var generation: UInt64 = 0
     private var activeTask: Task<Void, Never>?
@@ -68,13 +68,13 @@ final class LinuxSystem {
     private var suspendedAt: Date?
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
 
-    @ObservationIgnored private let store: ContainerStore
-    @ObservationIgnored private let settings: AppSettings
-    @ObservationIgnored private let location: HostLocation
-    @ObservationIgnored private let clipboard: HostClipboard
-    @ObservationIgnored private let pasteStaging: HostPasteStaging
-    @ObservationIgnored private let catalog: LinuxDistributionCatalogStore
-    @ObservationIgnored private let powerUsage: PowerUsageStore
+    @PerceptionIgnored private let store: ContainerStore
+    @PerceptionIgnored private let settings: AppSettings
+    @PerceptionIgnored private let location: HostLocation
+    @PerceptionIgnored private let clipboard: HostClipboard
+    @PerceptionIgnored private let pasteStaging: HostPasteStaging
+    @PerceptionIgnored private let catalog: LinuxDistributionCatalogStore
+    @PerceptionIgnored private let powerUsage: PowerUsageStore
 
     init(
         store: ContainerStore,
@@ -166,7 +166,7 @@ final class LinuxSystem {
             await previousTeardown?.value
             if let target {
                 await shutDownRuntime(target)
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(seconds: 0.1)
             }
             console.close()
             exit(0)
@@ -444,7 +444,11 @@ final class LinuxSystem {
         usageSamplingTask?.cancel()
         usageSamplingTask = Task {
             while !Task.isCancelled {
-                try? await Task.sleep(for: Self.usageCheckpointInterval, tolerance: .seconds(30))
+                if #available(iOS 16, *) {
+                    try? await Task.sleep(for: .seconds(Self.usageCheckpointInterval), tolerance: .seconds(30))
+                } else {
+                    try? await Task.sleep(seconds: Self.usageCheckpointInterval)
+                }
                 guard !Task.isCancelled else { return }
                 await flushPowerUsage(minimumCPUNanoseconds: Self.usageCheckpointMinimumCPUNanoseconds)
             }
@@ -607,7 +611,7 @@ final class LinuxSystem {
     private func waitForBootHalt(_ boot: UInt64) async {
         guard bootHalt == nil else { return }
         let timeout = Task {
-            try? await Task.sleep(for: Self.haltReasonTimeout)
+            try? await Task.sleep(seconds: Self.haltReasonTimeout)
             resumeBootHaltWaiter(boot)
         }
         await withTaskCancellationHandler {

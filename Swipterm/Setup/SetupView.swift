@@ -1,3 +1,4 @@
+import Perception
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -45,247 +46,251 @@ struct SetupView: View {
     @FocusState private var focusedField: Field?
 
     var body: some View {
-        Form {
-            Section {
-                LabeledContent("Name") {
-                    TextField("Name", text: $draft.containerName, prompt: Text(verbatim: "linux"))
-                        .focused($focusedField, equals: .name)
-                        .labelsHidden()
-                        .multilineTextAlignment(.trailing)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                    #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
-                        .accessibilityIdentifier("store-screenshot-setup")
-                    #endif
-                }
-
-                Picker("Distribution", selection: clearingFocus($draft.source)) {
-                    ForEach(LinuxDistribution.allCases) { distribution in
-                        Text(verbatim: distribution.displayName)
-                            .tag(SetupDraft.Source.distribution(distribution))
-                    }
-                    Section("Custom") {
-                        Text("Local Archive")
-                            .tag(SetupDraft.Source.localArchive)
-                        Text("Archive URL")
-                            .tag(SetupDraft.Source.archiveURL)
-                    }
-                }
-
-                switch draft.source {
-                case let .distribution(distribution):
-                    SetupReleasePicker(
-                        selectedReleaseID: clearingFocus(Binding {
-                            selectedRelease?.id
-                        } set: { newValue in
-                            draft.selectedReleaseID = newValue
-                        }),
-                        loadState: catalog.loadState,
-                        releases: catalog.releases(for: distribution),
-                        onRetryCatalog: {
-                            Task { await catalog.refresh() }
-                        }
-                    )
-                case .localArchive:
-                    Button {
-                        focusedField = nil
-                        importsContainer = false
-                        showFileImporter = true
-                    } label: {
-                        LabeledContent("Archive") {
-                            if let customFileURL = draft.customFileURL {
-                                Text(customFileURL.lastPathComponent)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                            } else {
-                                Text("Choose File…")
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .foregroundStyle(.primary)
-                case .archiveURL:
-                    TextField("Archive URL", text: $draft.customRemoteURLText, prompt: Text(verbatim: "https://example.com/rootfs.tar.xz"))
-                        .focused($focusedField, equals: .archiveURL)
-                        .keyboardType(.URL)
-                        .textContentType(.URL)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                }
-            }
-
-            Section("Configuration") {
-                if isInitialSetup {
-                    #if DEBUG || SIDELOAD
-                        JITRow()
-                    #endif
-                    Button {
-                        focusedField = nil
-                        showSoftware = true
-                    } label: {
-                        LabeledContent("Software") {
-                            softwareSummary
-                        }
-                    }
-                    .foregroundStyle(.primary)
-                } else {
-                    NavigationLink {
-                        softwareView
-                    } label: {
-                        LabeledContent("Software") {
-                            softwareSummary
-                        }
-                    }
-                }
-            }
-
-            Section("User") {
-                Toggle("Don’t Use Separate User", isOn: clearingFocus($draft.usesRootUser))
-                if !draft.usesRootUser {
-                    LabeledContent("Username") {
-                        TextField("Username", text: $draft.username, prompt: Text(verbatim: Self.fallbackUsername))
-                            .focused($focusedField, equals: .username)
+        WithPerceptionTracking {
+            Form {
+                Section {
+                    LabeledContentCompat("Name") {
+                        TextField("Name", text: $draft.containerName, prompt: Text(verbatim: "linux"))
+                            .foregroundStyle(.primary)
+                            .focused($focusedField, equals: .name)
                             .labelsHidden()
                             .multilineTextAlignment(.trailing)
-                            .autocorrectionDisabled()
+                            .disableAutocorrection(true)
+                            .textInputAutocapitalization(.never)
+                        #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
+                            .accessibilityIdentifier("store-screenshot-setup")
+                        #endif
+                    }
+
+                    Picker("Distribution", selection: clearingFocus($draft.source)) {
+                        ForEach(LinuxDistribution.allCases) { distribution in
+                            Text(verbatim: distribution.displayName)
+                                .tag(SetupDraft.Source.distribution(distribution))
+                        }
+                        Section("Custom") {
+                            Text("Local Archive")
+                                .tag(SetupDraft.Source.localArchive)
+                            Text("Archive URL")
+                                .tag(SetupDraft.Source.archiveURL)
+                        }
+                    }
+
+                    switch draft.source {
+                    case let .distribution(distribution):
+                        let selectedReleaseID = selectedRelease?.id
+                        SetupReleasePicker(
+                            selectedReleaseID: clearingFocus(Binding {
+                                selectedReleaseID
+                            } set: { newValue in
+                                draft.selectedReleaseID = newValue
+                            }),
+                            loadState: catalog.loadState,
+                            releases: catalog.releases(for: distribution),
+                            onRetryCatalog: {
+                                Task { await catalog.refresh() }
+                            }
+                        )
+                    case .localArchive:
+                        Button {
+                            focusedField = nil
+                            importsContainer = false
+                            showFileImporter = true
+                        } label: {
+                            LabeledContentCompat("Archive") {
+                                if let customFileURL = draft.customFileURL {
+                                    Text(customFileURL.lastPathComponent)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                } else {
+                                    Text("Choose File…")
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                    case .archiveURL:
+                        TextField("Archive URL", text: $draft.customRemoteURLText, prompt: Text(verbatim: "https://example.com/rootfs.tar.xz"))
+                            .focused($focusedField, equals: .archiveURL)
+                            .keyboardType(.URL)
+                            .textContentType(.URL)
+                            .disableAutocorrection(true)
                             .textInputAutocapitalization(.never)
                     }
                 }
-                LabeledContent("Password") {
-                    TextField("Password", text: $draft.password.masked { focusedField == .password }, prompt: Text("Optional"))
-                        .focused($focusedField, equals: .password)
-                        .labelsHidden()
-                        .multilineTextAlignment(.trailing)
-                        .textContentType(.oneTimeCode)
-                        .keyboardType(.asciiCapable)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-            }
 
-            if isInitialSetup {
-                Section {
-                    Button {
-                        startInstall()
-                    } label: {
-                        Text("Create")
-                            .frame(maxWidth: .infinity)
+                Section("Configuration") {
+                    if isInitialSetup {
+                        #if DEBUG || SIDELOAD
+                            JITRow()
+                        #endif
+                        Button {
+                            focusedField = nil
+                            showSoftware = true
+                        } label: {
+                            LabeledContentCompat("Software") {
+                                softwareSummary
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                    } else {
+                        NavigationLink {
+                            softwareView
+                        } label: {
+                            LabeledContentCompat("Software") {
+                                softwareSummary
+                            }
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(!canInstall)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
                 }
-                .listSectionSpacing(.compact)
 
-                Section {
-                    Button {
-                        focusedField = nil
-                        importsContainer = true
-                        showFileImporter = true
-                    } label: {
-                        Text("Import…")
-                            .frame(maxWidth: .infinity)
+                Section("User") {
+                    Toggle("Don’t Use Separate User", isOn: clearingFocus($draft.usesRootUser))
+                    if !draft.usesRootUser {
+                        LabeledContentCompat("Username") {
+                            TextField("Username", text: $draft.username, prompt: Text(verbatim: Self.fallbackUsername))
+                                .foregroundStyle(.primary)
+                                .focused($focusedField, equals: .username)
+                                .labelsHidden()
+                                .multilineTextAlignment(.trailing)
+                                .disableAutocorrection(true)
+                                .textInputAutocapitalization(.never)
+                        }
+                    }
+                    LabeledContentCompat("Password") {
+                        TextField("Password", text: $draft.password.masked { focusedField == .password }, prompt: Text("Optional"))
+                            .foregroundStyle(.primary)
+                            .focused($focusedField, equals: .password)
+                            .labelsHidden()
+                            .multilineTextAlignment(.trailing)
+                            .textContentType(.oneTimeCode)
+                            .keyboardType(.asciiCapable)
+                            .textInputAutocapitalization(.never)
+                            .disableAutocorrection(true)
+                    }
+                }
+
+                if isInitialSetup {
+                    Section {
+                        Button {
+                            startInstall()
+                        } label: {
+                            Text("Create")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .disabled(!canInstall)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                    }
+                    .compactListSectionSpacingCompat()
+
+                    Section {
+                        Button {
+                            focusedField = nil
+                            importsContainer = true
+                            showFileImporter = true
+                        } label: {
+                            Text("Import…")
+                                .frame(maxWidth: .infinity)
+                        }
                     }
                 }
             }
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .modifier(FormColumnModifier())
-        .navigationTitle(isInitialSetup ? "Swipterm Setup" : "New Container")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if !isInitialSetup {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
-                        startInstall()
+            .scrollDismissesKeyboardInteractivelyCompat()
+            .modifier(FormColumnModifier())
+            .navigationTitle(isInitialSetup ? "Swipterm Setup" : "New Container")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarItemCompat(isPresent: !isInitialSetup, placement: .confirmationAction) {
+                Button("Create") {
+                    startInstall()
+                }
+                .disabled(!canInstall)
+            }
+            .sheet(isPresented: $showSoftware) {
+                WithPerceptionTracking {
+                    NavigationStackCompat {
+                        softwareView
                     }
-                    .disabled(!canInstall)
                 }
             }
-        }
-        .sheet(isPresented: $showSoftware) {
-            NavigationStack {
-                softwareView
-            }
-        }
-        .fileImporter(
-            isPresented: $showFileImporter,
-            allowedContentTypes: [.data],
-            allowsMultipleSelection: false
-        ) { result in
-            do {
-                let url = try result.get()[0]
-                if importsContainer {
-                    try create(.importArchive(url))
-                    return
+            .fileImporter(
+                isPresented: $showFileImporter,
+                allowedContentTypes: [.data],
+                allowsMultipleSelection: false
+            ) { result in
+                do {
+                    let url = try result.get()[0]
+                    if importsContainer {
+                        try create(.importArchive(url))
+                        return
+                    }
+                    draft.customFileURL = url
+                    applyAutoContainerName(Self.suggestedContainerName(fromArchive: url.lastPathComponent))
+                } catch {
+                    errorMessage = error.localizedDescription
                 }
-                draft.customFileURL = url
-                applyAutoContainerName(Self.suggestedContainerName(fromArchive: url.lastPathComponent))
-            } catch {
-                errorMessage = error.localizedDescription
             }
-        }
-        .alert("Can’t Create Container", isPresented: Binding {
-            errorMessage != nil
-        } set: { presented in
-            if !presented {
-                errorMessage = nil
+            .alert("Can’t Create Container", isPresented: Binding {
+                errorMessage != nil
+            } set: { presented in
+                if !presented {
+                    errorMessage = nil
+                }
+            }, presenting: errorMessage) { _ in
+            } message: { message in
+                Text(message)
             }
-        }, presenting: errorMessage) { _ in
-        } message: { message in
-            Text(message)
-        }
-        .alert("Couldn’t Load Versions", isPresented: Binding {
-            catalogFailure != nil
-        } set: { presented in
-            if !presented {
-                catalogFailure = nil
+            .alert("Couldn’t Load Versions", isPresented: Binding {
+                catalogFailure != nil
+            } set: { presented in
+                if !presented {
+                    catalogFailure = nil
+                }
+            }, presenting: catalogFailure) { _ in
+                Button("Retry") {
+                    Task { await catalog.refresh() }
+                }
+                Button("OK", role: .cancel) {}
+            } message: { failure in
+                Text(failure)
             }
-        }, presenting: catalogFailure) { _ in
-            Button("Retry") {
-                Task { await catalog.refresh() }
-            }
-            Button("OK", role: .cancel) {}
-        } message: { failure in
-            Text(failure)
-        }
-        .task {
-            await catalog.loadIfNeeded()
-            syncSelectedRelease()
-        }
-        .onChange(of: draft.source) { _, newSource in
-            switch newSource {
-            case let .distribution(distribution):
-                applyAutoContainerName(distribution.defaultContainerName)
+            .task {
+                await catalog.loadIfNeeded()
                 syncSelectedRelease()
-            case .localArchive:
-                if let customFileURL = draft.customFileURL {
-                    applyAutoContainerName(Self.suggestedContainerName(fromArchive: customFileURL.lastPathComponent))
+            }
+            .onChangeCompat(of: draft.source) { newSource in
+                switch newSource {
+                case let .distribution(distribution):
+                    applyAutoContainerName(distribution.defaultContainerName)
+                    syncSelectedRelease()
+                case .localArchive:
+                    if let customFileURL = draft.customFileURL {
+                        applyAutoContainerName(Self.suggestedContainerName(fromArchive: customFileURL.lastPathComponent))
+                    }
+                case .archiveURL:
+                    if let url = remoteArchiveURL {
+                        applyAutoContainerName(Self.suggestedContainerName(fromArchive: url.lastPathComponent))
+                    }
                 }
-            case .archiveURL:
+            }
+            .onChangeCompat(of: draft.customRemoteURLText) {
                 if let url = remoteArchiveURL {
                     applyAutoContainerName(Self.suggestedContainerName(fromArchive: url.lastPathComponent))
                 }
             }
-        }
-        .onChange(of: draft.customRemoteURLText) {
-            if let url = remoteArchiveURL {
-                applyAutoContainerName(Self.suggestedContainerName(fromArchive: url.lastPathComponent))
+            .onChangeCompat(of: catalog.loadState) { loadState in
+                syncSelectedRelease()
+                if selectedDistribution != nil, case let .failed(message) = loadState {
+                    catalogFailure = message
+                }
             }
-        }
-        .onChange(of: catalog.loadState) { _, loadState in
-            syncSelectedRelease()
-            if selectedDistribution != nil, case let .failed(message) = loadState {
-                catalogFailure = message
-            }
-        }
-        .onChange(of: selectedRelease) {
-            if let distribution = selectedDistribution,
-               !distribution.shells(for: selectedRelease).contains(draft.software.shell!)
-            {
-                draft.software.shell = .bash
+            .onChangeCompat(of: selectedRelease) {
+                if let distribution = selectedDistribution,
+                   !distribution.shells(for: selectedRelease).contains(draft.software.shell!)
+                {
+                    draft.software.shell = .bash
+                }
             }
         }
     }
@@ -339,12 +344,12 @@ struct SetupView: View {
         return count == 0 ? Text(shell) : Text("\(shell) + \(count)")
     }
 
-    private var usernameProblem: LocalizedStringResource? {
+    private var usernameProblem: String? {
         if draft.username == "root" {
-            return "To use root, turn on Don’t Use Separate User."
+            return String(localized: "To use root, turn on Don’t Use Separate User.")
         }
         guard !draft.username.isEmpty, !Self.isValidUsername(draft.username) else { return nil }
-        return "Use up to 32 lowercase letters, digits, underscores (_), and hyphens (-), starting with a letter or underscore."
+        return String(localized: "Use up to 32 lowercase letters, digits, underscores (_), and hyphens (-), starting with a letter or underscore.")
     }
 
     private var canInstall: Bool {
@@ -397,7 +402,7 @@ struct SetupView: View {
             installSource = .remoteArchive(remoteArchiveURL!)
         }
         if !draft.usesRootUser, let usernameProblem {
-            errorMessage = String(localized: usernameProblem)
+            errorMessage = usernameProblem
             return
         }
         if draft.password.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
@@ -445,7 +450,7 @@ struct SetupView: View {
     }
 
     private static func isValidUsername(_ name: String) -> Bool {
-        name.wholeMatch(of: /[a-z_][a-z0-9_-]{0,31}/) != nil
+        name.range(of: "[a-z_][a-z0-9_-]{0,31}", options: [.regularExpression, .anchored]) == name.startIndex ..< name.endIndex
     }
 
     private static func suggestedContainerName(fromArchive fileName: String) -> String {
@@ -481,7 +486,7 @@ private struct SetupReleasePicker: View {
                 }
             }
         } else {
-            LabeledContent("Version") {
+            LabeledContentCompat("Version") {
                 switch loadState {
                 case .idle, .loading:
                     ProgressView()
@@ -504,8 +509,8 @@ struct FormColumnModifier: ViewModifier {
     func body(content: Content) -> some View {
         let margin = (width - Self.maxWidth) / 2
         content
-            .contentMargins(.horizontal, margin > 20 ? margin : nil, for: .scrollContent)
-            .onGeometryChange(for: CGFloat.self) { proxy in
+            .scrollContentMarginsCompat(.horizontal, margin > 20 ? margin : nil)
+            .onGeometryChangeCompat(for: CGFloat.self) { proxy in
                 proxy.size.width
             } action: { newWidth in
                 width = newWidth

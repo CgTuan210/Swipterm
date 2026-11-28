@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Perception
 import SwiptermKit
 
 nonisolated enum ContainerOccupancy: Equatable, Sendable {
@@ -84,7 +84,7 @@ nonisolated struct LinuxContainer: Identifiable, Equatable, Sendable {
     }
 }
 
-@Observable
+@Perceptible
 final class ContainerStore {
     private struct Attachment {
         let disk: LinuxDisk
@@ -107,9 +107,9 @@ final class ContainerStore {
     private(set) var exportProgress: [String: Double] = [:]
     private var attachments: [String: Attachment] = [:]
     private var transitions: Set<String> = []
-    @ObservationIgnored var runtime: LinuxRuntime?
-    @ObservationIgnored private var pendingTrashRemoval: Task<Void, Never>?
-    @ObservationIgnored private let preferences: PreferenceStore
+    @PerceptionIgnored var runtime: LinuxRuntime?
+    @PerceptionIgnored private var pendingTrashRemoval: Task<Void, Never>?
+    @PerceptionIgnored private let preferences: PreferenceStore
 
     init(preferences: PreferenceStore) {
         self.preferences = preferences
@@ -205,7 +205,7 @@ final class ContainerStore {
         try await prepare()
         try Task.checkCancellation()
         try FileManager.default.createDirectory(at: Self.exportDirectoryURL, withIntermediateDirectories: true)
-        let archiveURL = Self.exportDirectoryURL.appending(path: "\(container.metadata.name).tar.gz")
+        let archiveURL = Self.exportDirectoryURL.appendingPathComponent("\(container.metadata.name).tar.gz")
         let id = container.id
         try await LinuxRootImage.export(from: Self.rootURL(for: id), to: archiveURL) { fraction in
             Task { @MainActor in
@@ -362,19 +362,19 @@ final class ContainerStore {
     private nonisolated static let trashPrefix = ".trash."
 
     private nonisolated static var containersDirectoryURL: URL {
-        URL.applicationSupportDirectory.appending(path: "Containers", directoryHint: .isDirectory)
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Containers", isDirectory: true)
     }
 
     private nonisolated static var exportDirectoryURL: URL {
-        FileManager.default.temporaryDirectory.appending(path: "SwiptermExports", directoryHint: .isDirectory)
+        FileManager.default.temporaryDirectory.appendingPathComponent("SwiptermExports", isDirectory: true)
     }
 
     nonisolated static func rootURL(for id: String) -> URL {
-        containersDirectoryURL.appending(path: id, directoryHint: .isDirectory)
+        containersDirectoryURL.appendingPathComponent(id, isDirectory: true)
     }
 
     nonisolated static func installDirectoryURL(for id: String) -> URL {
-        containersDirectoryURL.appending(path: installPrefix + id, directoryHint: .isDirectory)
+        containersDirectoryURL.appendingPathComponent(installPrefix + id, isDirectory: true)
     }
 
     nonisolated static func dataSize(of container: LinuxContainer) -> Int64 {
@@ -390,12 +390,12 @@ final class ContainerStore {
     }
 
     nonisolated static func metadata(at root: URL) throws -> ContainerMetadata {
-        try JSONDecoder().decode(ContainerMetadata.self, from: Data(contentsOf: root.appending(path: containerMetadataName)))
+        try JSONDecoder().decode(ContainerMetadata.self, from: Data(contentsOf: root.appendingPathComponent(containerMetadataName)))
     }
 
     nonisolated static func saveMetadata(_ metadata: ContainerMetadata, root: URL) throws {
         try JSONEncoder().encode(metadata).write(
-            to: root.appending(path: containerMetadataName),
+            to: root.appendingPathComponent(containerMetadataName),
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
         )
     }
@@ -403,16 +403,16 @@ final class ContainerStore {
     nonisolated static func saveJob(_ job: ContainerCreation.Job) throws {
         try FileManager.default.createDirectory(at: installDirectoryURL(for: job.id), withIntermediateDirectories: true)
         try JSONEncoder().encode(job).write(
-            to: installDirectoryURL(for: job.id).appending(path: installJobName),
+            to: installDirectoryURL(for: job.id).appendingPathComponent(installJobName),
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
         )
     }
 
     nonisolated static func moveToTrash(_ url: URL) {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: url.path(percentEncoded: false)) else { return }
+        guard fm.fileExists(atPath: url.path) else { return }
         let trashURL = url.deletingLastPathComponent()
-            .appending(path: trashPrefix + UUID().uuidString, directoryHint: .isDirectory)
+            .appendingPathComponent(trashPrefix + UUID().uuidString, isDirectory: true)
         try! fm.moveItem(at: url, to: trashURL)
     }
 
@@ -437,11 +437,11 @@ final class ContainerStore {
 
     private nonisolated static func migrateLegacyRoot() {
         let fm = FileManager.default
-        for item in items(in: URL.applicationSupportDirectory, withPrefix: ".Root.") {
+        for item in items(in: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0], withPrefix: ".Root.") {
             try! fm.removeItem(at: item)
         }
-        let legacyRootURL = URL.applicationSupportDirectory.appending(path: "Root", directoryHint: .isDirectory)
-        guard fm.fileExists(atPath: legacyRootURL.path(percentEncoded: false)) else { return }
+        let legacyRootURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Root", isDirectory: true)
+        guard fm.fileExists(atPath: legacyRootURL.path) else { return }
         try! fm.moveItem(at: legacyRootURL, to: rootURL(for: UUID().uuidString))
     }
 
@@ -462,7 +462,7 @@ final class ContainerStore {
     private nonisolated static func loadJobs(excluding containers: [LinuxContainer]) -> [ContainerCreation.Job] {
         var jobs: [ContainerCreation.Job] = []
         for url in items(in: containersDirectoryURL, withPrefix: installPrefix) {
-            if let data = try? Data(contentsOf: url.appending(path: installJobName)),
+            if let data = try? Data(contentsOf: url.appendingPathComponent(installJobName)),
                let job = try? JSONDecoder().decode(ContainerCreation.Job.self, from: data),
                !containers.contains(where: { $0.id == job.id })
             {

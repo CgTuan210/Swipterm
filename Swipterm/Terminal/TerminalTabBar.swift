@@ -1,3 +1,4 @@
+import Perception
 import SwiftUI
 
 struct TerminalTabBar: View {
@@ -14,10 +15,12 @@ struct TerminalTabBar: View {
 
     var body: some View {
         GeometryReader { viewport in
-            if showsActiveSessionOnly {
-                activeSessionLabel
-            } else {
-                tabStrip(width: viewport.size.width)
+            WithPerceptionTracking {
+                if showsActiveSessionOnly {
+                    activeSessionLabel
+                } else {
+                    tabStrip(width: viewport.size.width)
+                }
             }
         }
         // UIKit measures the title view before allocating space beside its buttons.
@@ -54,38 +57,41 @@ struct TerminalTabBar: View {
         let visibleCount = CGFloat(min(sessionManager.sessions.count, Self.maximumVisibleTabs))
         let tabWidth = max((width - Self.padding * 2 - Self.spacing * (visibleCount - 1)) / visibleCount, 0)
         return ScrollViewReader { proxy in
-            ScrollView(.horizontal) {
-                ReorderableSessionStack(
-                    sessionManager: sessionManager,
-                    axis: .horizontal,
-                    spacing: Self.spacing,
-                    edgeScroller: edgeScroller
-                ) { session in
-                    TerminalTabItem(
-                        session: session,
-                        isSelected: session.id == sessionManager.activeSessionID,
-                        onSelect: { sessionManager.activeSessionID = session.id },
-                        onClose: { sessionManager.closeSession(id: session.id) }
-                    )
-                    .frame(width: tabWidth, height: Self.height - Self.padding * 2)
-                    .contentShape(.dragPreview, Capsule())
-                    .id(session.id)
+            WithPerceptionTracking {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    ReorderableSessionStack(
+                        sessionManager: sessionManager,
+                        axis: .horizontal,
+                        spacing: Self.spacing,
+                        edgeScroller: edgeScroller
+                    ) { session in
+                        WithPerceptionTracking {
+                            TerminalTabItem(
+                                session: session,
+                                isSelected: session.id == sessionManager.activeSessionID,
+                                onSelect: { sessionManager.activeSessionID = session.id },
+                                onClose: { sessionManager.closeSession(id: session.id) }
+                            )
+                            .frame(width: tabWidth, height: Self.height - Self.padding * 2)
+                            .contentShape(.dragPreview, Capsule())
+                            .id(session.id)
+                        }
+                    }
+                    .background { TabScrollContentAnchor(scroller: edgeScroller).allowsHitTesting(false) }
+                    .padding(Self.padding)
                 }
-                .background { TabScrollContentAnchor(scroller: edgeScroller).allowsHitTesting(false) }
-                .padding(Self.padding)
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            .onDisappear { edgeScroller.stop() }
-            .onChange(of: width, initial: true) {
-                if let activeSessionID = sessionManager.activeSessionID {
-                    proxy.scrollTo(activeSessionID)
+                .scrollBounceBasedOnSizeCompat(axes: .horizontal)
+                .onDisappear { edgeScroller.stop() }
+                .onChangeCompat(of: width, initial: true) { _ in
+                    if let activeSessionID = sessionManager.activeSessionID {
+                        proxy.scrollTo(activeSessionID)
+                    }
                 }
-            }
-            .onChange(of: sessionManager.activeSessionID) { _, newID in
-                guard let newID else { return }
-                withAnimation(.snappy(duration: 0.2)) {
-                    proxy.scrollTo(newID, anchor: .center)
+                .onChangeCompat(of: sessionManager.activeSessionID) { newID in
+                    guard let newID else { return }
+                    withAnimation(.snappyCompat(duration: 0.2)) {
+                        proxy.scrollTo(newID, anchor: .center)
+                    }
                 }
             }
         }
@@ -99,38 +105,40 @@ private struct TerminalTabItem: View {
     let onClose: () -> Void
 
     var body: some View {
-        HStack(spacing: 6) {
-            Button(action: onSelect) {
-                HStack(spacing: 6) {
-                    Text(session.title)
-                        .font(.subheadline.weight(isSelected ? .medium : .regular))
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
+        WithPerceptionTracking {
+            HStack(spacing: 6) {
+                Button(action: onSelect) {
+                    HStack(spacing: 6) {
+                        Text(session.title)
+                            .font(.subheadline.weight(isSelected ? .medium : .regular))
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    .padding(.leading, 12)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Capsule())
                 }
-                .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                .padding(.leading, 12)
-                .frame(maxHeight: .infinity)
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
+                .buttonStyle(.plain)
 
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Circle())
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 6)
+                .accessibilityLabel(Text("Close Session"))
             }
-            .buttonStyle(.plain)
-            .padding(.trailing, 6)
-            .accessibilityLabel(Text("Close Session"))
-        }
-        .background {
-            if isSelected {
-                Capsule()
-                    .fill(Color.primary.opacity(0.11))
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(Color.primary.opacity(0.11))
+                }
             }
+            .drawingGroup()
         }
-        .drawingGroup()
     }
 }

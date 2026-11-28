@@ -1,3 +1,4 @@
+import Perception
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -10,55 +11,86 @@ struct ReorderableSessionStack<Content: View>: View {
     @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
-        if #available(iOS 27.0, *) {
-            let container = stack {
-                ForEach(sessionManager.sessions, content: content)
-                    .reorderable()
-            }
-            .reorderContainer(for: TerminalSession.self) { difference in
-                switch difference.destination.position {
-                case let .before(id):
-                    sessionManager.moveSessions(difference.sources, before: id)
-                case .end:
-                    sessionManager.moveSessions(difference.sources, before: nil)
+        WithPerceptionTracking {
+            if #available(iOS 27.0, *) {
+                let container = stack {
+                    ForEach(sessionManager.sessions, content: content)
+                        .reorderable()
                 }
-            }
-            if let edgeScroller {
-                container.onDropSessionUpdated { drop in
-                    switch drop.phase {
-                    case .entering, .active:
-                        if drop.localSession != nil {
-                            edgeScroller.update(at: drop.location)
-                        }
-                    default:
-                        edgeScroller.stop()
+                .reorderContainer(for: TerminalSession.self) { difference in
+                    switch difference.destination.position {
+                    case let .before(id):
+                        sessionManager.moveSessions(difference.sources, before: id)
+                    case .end:
+                        sessionManager.moveSessions(difference.sources, before: nil)
                     }
                 }
-            } else {
-                container
-            }
-        } else if let edgeScroller {
-            stack {
-                ForEach(sessionManager.sessions) { session in
-                    content(session).draggable(SessionDrag(id: session.id))
-                }
-            }
-            .onDrop(of: [SessionDrag.contentType], delegate: LegacyTabDrop(
-                edgeScroller: edgeScroller,
-                sessionManager: sessionManager,
-                spacing: spacing,
-                layoutDirection: layoutDirection
-            ))
-        } else {
-            stack {
-                ForEach(sessionManager.sessions) { session in
-                    content(session)
-                        .draggable(SessionDrag(id: session.id))
-                        .dropDestination(for: SessionDrag.self) { items, _ in
-                            withAnimation {
-                                sessionManager.moveSessions(Set(items.map(\.id)), onto: session.id)
+                if let edgeScroller {
+                    container.onDropSessionUpdated { drop in
+                        switch drop.phase {
+                        case .entering, .active:
+                            if drop.localSession != nil {
+                                edgeScroller.update(at: drop.location)
                             }
+                        default:
+                            edgeScroller.stop()
                         }
+                    }
+                } else {
+                    container
+                }
+            } else if #available(iOS 16, *) {
+                if let edgeScroller {
+                    stack {
+                        ForEach(sessionManager.sessions) { session in
+                            content(session).draggable(SessionDrag(id: session.id))
+                        }
+                    }
+                    .onDrop(of: [SessionDrag.contentType], delegate: LegacyTabDrop(
+                        edgeScroller: edgeScroller,
+                        sessionManager: sessionManager,
+                        spacing: spacing,
+                        layoutDirection: layoutDirection
+                    ))
+                } else {
+                    stack {
+                        ForEach(sessionManager.sessions) { session in
+                            content(session)
+                                .draggable(SessionDrag(id: session.id))
+                                .dropDestination(for: SessionDrag.self) { items, _ in
+                                    withAnimation {
+                                        sessionManager.moveSessions(Set(items.map(\.id)), onto: session.id)
+                                    }
+                                }
+                        }
+                    }
+                }
+            } else if let edgeScroller {
+                stack {
+                    ForEach(sessionManager.sessions) { session in
+                        content(session).onDrag { SessionDrag(id: session.id).itemProvider }
+                    }
+                }
+                .onDrop(of: [SessionDrag.contentType], delegate: LegacyTabDrop(
+                    edgeScroller: edgeScroller,
+                    sessionManager: sessionManager,
+                    spacing: spacing,
+                    layoutDirection: layoutDirection
+                ))
+            } else {
+                stack {
+                    ForEach(sessionManager.sessions) { session in
+                        content(session)
+                            .onDrag { SessionDrag(id: session.id).itemProvider }
+                            .onDrop(of: [SessionDrag.contentType], isTargeted: nil) { providers in
+                                SessionDrag.load(from: providers) { dragged in
+                                    withAnimation {
+                                        _ = sessionManager.moveSessions(dragged, onto: session.id)
+                                    }
+                                }
+                                return true
+                            }
+                    }
                 }
             }
         }
@@ -74,10 +106,40 @@ struct ReorderableSessionStack<Content: View>: View {
     }
 }
 
-nonisolated struct SessionDrag: Codable, Transferable {
+nonisolated struct SessionDrag: Codable {
     let id: UUID
     static let contentType = UTType(exportedAs: "io.nekohasekai.swipterm.session", conformingTo: .item)
 
+    var itemProvider: NSItemProvider {
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(forTypeIdentifier: Self.contentType.identifier, visibility: .ownProcess) { completion in
+            completion(try! JSONEncoder().encode(self), nil)
+            return nil
+        }
+        return provider
+    }
+
+    @MainActor
+    static func load(from providers: [NSItemProvider], completion: @escaping @MainActor (Set<UUID>) -> Void) {
+        var pending = providers.count
+        var dragged = Set<UUID>()
+        let receive: @MainActor @Sendable (SessionDrag) -> Void = { item in
+            dragged.insert(item.id)
+            pending -= 1
+            guard pending == 0 else { return }
+            completion(dragged)
+        }
+        for provider in providers {
+            _ = provider.loadDataRepresentation(forTypeIdentifier: contentType.identifier) { data, _ in
+                let item = try! JSONDecoder().decode(SessionDrag.self, from: data!)
+                Task { @MainActor in receive(item) }
+            }
+        }
+    }
+}
+
+@available(iOS 16, *)
+nonisolated extension SessionDrag: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: contentType)
             .visibility(.ownProcess)

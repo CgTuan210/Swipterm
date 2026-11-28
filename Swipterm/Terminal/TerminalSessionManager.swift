@@ -1,8 +1,8 @@
 import Foundation
-import Observation
+import Perception
 import SwiftUI
 
-@Observable
+@Perceptible
 final class TerminalSessionManager {
     private(set) var sessions: [TerminalSession] = [] {
         didSet { recomputeActiveSession() }
@@ -32,7 +32,7 @@ final class TerminalSessionManager {
         let id = session.id
         session.onCleanExit = { [weak self] in
             Task {
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(seconds: 1)
                 self?.closeSession(id: id)
             }
         }

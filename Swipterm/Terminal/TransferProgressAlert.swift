@@ -22,7 +22,7 @@ final class TransferProgressAlert {
     func present(from view: UIView) {
         presentation = Task {
             do {
-                try await Task.sleep(for: .milliseconds(500))
+                try await Task.sleep(seconds: 0.5)
             } catch {
                 return
             }

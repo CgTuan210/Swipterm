@@ -1,3 +1,4 @@
+import Perception
 import SwiftUI
 import UIKit
 
@@ -10,72 +11,74 @@ struct SettingsView: View {
     @State private var isImportingContainer = false
 
     var body: some View {
-        @Bindable var settings = settings
-        @Bindable var location = location
-        NavigationStack(path: $path) {
-            Form {
-                Section("Engine") {
-                    #if DEBUG || SIDELOAD
-                        JITRow()
-                    #endif
-                    #if DEBUG || SIDELOAD || TESTFLIGHT
-                        caffeinateToggle
-                    #else
-                        if settings.isCaffeinateAvailable {
+        WithPerceptionTracking {
+            @Perception.Bindable var location = location
+            NavigationStackCompat(path: $path) {
+                Form {
+                    Section("Engine") {
+                        #if DEBUG || SIDELOAD
+                            JITRow()
+                        #endif
+                        #if DEBUG || SIDELOAD || TESTFLIGHT
                             caffeinateToggle
+                        #else
+                            if settings.isCaffeinateAvailable {
+                                caffeinateToggle
+                            }
+                        #endif
+                    }
+                    ContainerListSection {
+                        path.append(.newContainer)
+                    } onImport: {
+                        isImportingContainer = true
+                    } row: { container in
+                        NavigationLinkCompat(value: ContainerRoute.container(container.id), path: $path) {
+                            ContainerLabel(container: container)
                         }
-                    #endif
-                }
-                ContainerListSection {
-                    path.append(.newContainer)
-                } onImport: {
-                    isImportingContainer = true
-                } row: { container in
-                    NavigationLink(value: ContainerRoute.container(container.id)) {
-                        ContainerLabel(container: container)
+                    } creationRow: { creation in
+                        NavigationLinkCompat(value: ContainerRoute.creation(creation.id), path: $path) {
+                            ContainerCreationLabel(creation: creation)
+                        }
                     }
-                } creationRow: { creation in
-                    NavigationLink(value: ContainerRoute.creation(creation.id)) {
-                        ContainerCreationLabel(creation: creation)
+                    Section("Statistics") {
+                        NavigationLink("Power Usage") {
+                            PowerUsageView()
+                        }
                     }
-                }
-                Section("Statistics") {
-                    NavigationLink("Power Usage") {
-                        PowerUsageView()
+                    Section("Terminal") {
+                        NavigationLink("Ghostty Configuration") {
+                            GhosttyConfigurationView(settings: settings)
+                        }
                     }
                 }
-                Section("Terminal") {
-                    NavigationLink("Ghostty Configuration") {
-                        GhosttyConfigurationView(settings: settings)
+                .navigationTitle("Settings")
+                .navigationBarTitleDisplayMode(.inline)
+                .modifier(ContainerDestinationModifier(path: $path, dismissSettings: dismiss))
+                .modifier(ContainerImporterModifier(isPresented: $isImportingContainer) { creation in
+                    path.append(.creation(creation.id))
+                })
+                .alert("No Location Access", isPresented: $location.isPresentingDeniedAlert) {
+                    Button("Open Settings") {
+                        UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
                     }
+                    Button("OK", role: .cancel) {}
                 }
             }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .modifier(ContainerDestinationModifier(path: $path, dismissSettings: dismiss))
-            .modifier(ContainerImporterModifier(isPresented: $isImportingContainer) { creation in
-                path.append(.creation(creation.id))
-            })
-            .alert("No Location Access", isPresented: $location.isPresentingDeniedAlert) {
-                Button("Open Settings") {
-                    UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!)
-                }
-                Button("OK", role: .cancel) {}
+            .onAppear {
+                location.isSettingsVisible = true
             }
+            .onDisappear {
+                location.isSettingsVisible = false
+                location.isPresentingDeniedAlert = false
+            }
+            .interactiveDismissDisabled(!store.exportProgress.isEmpty)
         }
-        .onAppear {
-            location.isSettingsVisible = true
-        }
-        .onDisappear {
-            location.isSettingsVisible = false
-            location.isPresentingDeniedAlert = false
-        }
-        .interactiveDismissDisabled(!store.exportProgress.isEmpty)
     }
 
     private var caffeinateToggle: some View {
-        Toggle("Keep Running in Background", isOn: Binding {
-            settings.isCaffeinateEnabled
+        let isCaffeinateEnabled = settings.isCaffeinateEnabled
+        return Toggle("Keep Running in Background", isOn: Binding {
+            isCaffeinateEnabled
         } set: { isEnabled in
             location.setCaffeinateEnabled(isEnabled)
         })

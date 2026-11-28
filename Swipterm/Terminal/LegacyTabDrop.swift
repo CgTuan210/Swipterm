@@ -29,20 +29,9 @@ struct LegacyTabDrop: DropDelegate {
         let pitch = (width + spacing) / CGFloat(order.count)
         let target = Int(min(max((x + spacing / 2) / pitch, 0), CGFloat(order.count - 1)))
 
-        var pending = providers.count
-        var dragged = Set<UUID>()
-        let receive: @MainActor @Sendable (SessionDrag) -> Void = { item in
-            dragged.insert(item.id)
-            pending -= 1
-            guard pending == 0 else { return }
+        SessionDrag.load(from: providers) { dragged in
             withAnimation {
                 _ = sessionManager.moveSessions(dragged, onto: order[target])
-            }
-        }
-
-        for provider in providers {
-            _ = provider.loadTransferable(type: SessionDrag.self) { result in
-                Task { @MainActor in receive(try! result.get()) }
             }
         }
         return true

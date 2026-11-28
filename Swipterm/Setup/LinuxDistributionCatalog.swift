@@ -1,5 +1,6 @@
 import Foundation
-import Observation
+import Perception
+import SwiftUI
 import SwiptermKit
 
 nonisolated enum LinuxDistribution: String, CaseIterable, Identifiable, Codable, Hashable, Sendable {
@@ -120,10 +121,10 @@ nonisolated struct LinuxReleaseImage: Identifiable, Hashable, Codable, Sendable 
     }
 
     var archiveURL: URL {
-        distribution.imageServerURL.appending(path: artifactPath, directoryHint: .notDirectory)
+        distribution.imageServerURL.appendingPathComponent(artifactPath, isDirectory: false)
     }
 
-    var localizedTitle: LocalizedStringResource? {
+    var localizedTitle: LocalizedStringKey? {
         switch channel {
         case .rolling: "Rolling"
         case .edge: "Edge"
@@ -134,7 +135,7 @@ nonisolated struct LinuxReleaseImage: Identifiable, Hashable, Codable, Sendable 
     }
 }
 
-@Observable
+@Perceptible
 final class LinuxDistributionCatalogStore {
     enum LoadState: Equatable {
         case idle
@@ -221,7 +222,7 @@ private nonisolated enum LinuxDistributionCatalogClient {
     }
 
     private static func fetch(_ path: String, from server: URL) async throws -> String {
-        let (data, response) = try await HTTPClient.data(from: server.appending(path: path, directoryHint: .notDirectory))
+        let (data, response) = try await HTTPClient.data(from: server.appendingPathComponent(path, isDirectory: false))
         try response.requireSuccess()
         guard let text = String(data: data, encoding: .utf8) else {
             throw URLError(.cannotDecodeContentData)

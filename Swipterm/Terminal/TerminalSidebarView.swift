@@ -1,8 +1,8 @@
-import Observation
+import Perception
 import SwiftUI
 import UIKit
 
-@Observable
+@Perceptible
 final class SidebarCornerMetrics {
     var windowLeadingRadius: CGFloat = 0
 }
@@ -21,43 +21,58 @@ struct TerminalSidebarView: View {
     @State private var trailingCornerRadius: CGFloat = 0
 
     var body: some View {
-        ScrollView {
-            ReorderableSessionStack(sessionManager: sessionManager, axis: .vertical, spacing: 4) { session in
-                TerminalSidebarRow(
-                    session: session,
-                    isSelected: session.id == sessionManager.activeSessionID,
-                    onSelect: {
-                        sessionManager.activeSessionID = session.id
-                        onSelectSession()
-                    },
-                    onClose: {
-                        sessionManager.closeSession(id: session.id)
+        WithPerceptionTracking {
+            sessionList
+                .overlay {
+                    bottomButtons
+                }
+                .navigationTitle(Text(verbatim: "Swipterm"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Menu {
+                            Section {
+                                NewSessionMenuItems(sessionManager: sessionManager, onAdd: onSelectSession)
+                            }
+                            Section {
+                                Button(action: onManageShortcuts) {
+                                    Label("Manage Shortcuts", systemImage: "slider.horizontal.3")
+                                }
+                            }
+                        } label: {
+                            Label("New Session", systemImage: "plus")
+                        }
                     }
-                )
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var sessionList: some View {
+        let list = ScrollView {
+            ReorderableSessionStack(sessionManager: sessionManager, axis: .vertical, spacing: 4) { session in
+                WithPerceptionTracking {
+                    TerminalSidebarRow(
+                        session: session,
+                        isSelected: session.id == sessionManager.activeSessionID,
+                        onSelect: {
+                            sessionManager.activeSessionID = session.id
+                            onSelectSession()
+                        },
+                        onClose: {
+                            sessionManager.closeSession(id: session.id)
+                        }
+                    )
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
-        .contentMargins(.bottom, Self.buttonSize + Self.edgeMargin, for: .scrollContent)
-        .overlay {
-            bottomButtons
-        }
-        .navigationTitle(Text(verbatim: "Swipterm"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Section {
-                        NewSessionMenuItems(sessionManager: sessionManager, onAdd: onSelectSession)
-                    }
-                    Section {
-                        Button(action: onManageShortcuts) {
-                            Label("Manage Shortcuts", systemImage: "slider.horizontal.3")
-                        }
-                    }
-                } label: {
-                    Label("New Session", systemImage: "plus")
-                }
+        if #available(iOS 17, *) {
+            list.contentMargins(.bottom, Self.buttonSize + Self.edgeMargin, for: .scrollContent)
+        } else {
+            list.safeAreaInset(edge: .bottom, spacing: 0) {
+                Color.clear.frame(height: Self.buttonSize + Self.edgeMargin)
             }
         }
     }
@@ -107,21 +122,23 @@ struct NewSessionMenuItems: View {
     let onAdd: () -> Void
 
     var body: some View {
-        Button {
-            sessionManager.addSession()
-            onAdd()
-        } label: {
-            Label("New Terminal", systemImage: "plus")
-        }
-        ForEach(sessionManager.services.settings.shortcuts) { shortcut in
+        WithPerceptionTracking {
             Button {
-                sessionManager.addSession(shortcut: shortcut)
+                sessionManager.addSession()
                 onAdd()
             } label: {
-                Label {
-                    Text(verbatim: shortcut.name)
-                } icon: {
-                    Image(systemName: shortcut.symbolName)
+                Label("New Terminal", systemImage: "plus")
+            }
+            ForEach(sessionManager.services.settings.shortcuts) { shortcut in
+                Button {
+                    sessionManager.addSession(shortcut: shortcut)
+                    onAdd()
+                } label: {
+                    Label {
+                        Text(verbatim: shortcut.name)
+                    } icon: {
+                        Image(systemName: shortcut.symbolName)
+                    }
                 }
             }
         }
@@ -214,37 +231,39 @@ private struct TerminalSidebarRow: View {
     let onClose: () -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button(action: onSelect) {
-                Text(session.title)
-                    .font(.body.weight(isSelected ? .medium : .regular))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 12)
-                    .padding(.vertical, 10)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+        WithPerceptionTracking {
+            HStack(spacing: 4) {
+                Button(action: onSelect) {
+                    Text(session.title)
+                        .font(.body.weight(isSelected ? .medium : .regular))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 12)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
 
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 4)
+                .accessibilityLabel(Text("Close Session"))
             }
-            .buttonStyle(.plain)
-            .padding(.trailing, 4)
-            .accessibilityLabel(Text("Close Session"))
-        }
-        .background {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.primary.opacity(0.11))
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.primary.opacity(0.11))
+                }
             }
+            .drawingGroup()
+            .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .drawingGroup()
-        .contentShape(.dragPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

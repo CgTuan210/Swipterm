@@ -41,7 +41,7 @@
         }
 
         private func call(_ method: String, _ message: Data) async throws {
-            var request = URLRequest(url: server.appending(path: method), timeoutInterval: 8)
+            var request = URLRequest(url: server.appendingPathComponent(method), timeoutInterval: 8)
             request.httpMethod = "POST"
             request.setValue("application/grpc-web+proto", forHTTPHeaderField: "Content-Type")
             if let token {

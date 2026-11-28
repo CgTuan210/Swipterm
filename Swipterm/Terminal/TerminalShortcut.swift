@@ -31,7 +31,7 @@ nonisolated struct TerminalShortcut: Codable, Hashable, Identifiable, Sendable {
         let prefix = path == "~" ? "~" : path.hasPrefix("~/") ? "~/" : ""
         let rest = path.dropFirst(prefix.count)
         guard !rest.isEmpty else { return prefix }
-        return prefix + "'" + rest.replacing("'", with: "'\\''") + "'"
+        return prefix + "'" + rest.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }
 

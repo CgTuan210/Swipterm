@@ -5,7 +5,7 @@ import os
 enum AppDatabase {
     nonisolated static let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "storage")
 
-    private static let url = URL.applicationSupportDirectory.appending(path: "Swipterm.sqlite")
+    private static let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Swipterm.sqlite")
 
     static func open() -> DatabaseQueue {
         do {

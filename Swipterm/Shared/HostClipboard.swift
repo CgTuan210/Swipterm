@@ -238,7 +238,7 @@ final nonisolated class HostClipboard: LinuxClipboard, @unchecked Sendable {
 final nonisolated class HostPasteStaging: @unchecked Sendable {
     static let guestDirectory = "/run/host/paste"
     static var hostDirectory: URL {
-        FileManager.default.temporaryDirectory.appending(path: "SwiptermPaste", directoryHint: .isDirectory)
+        FileManager.default.temporaryDirectory.appendingPathComponent("SwiptermPaste", isDirectory: true)
     }
 
     private static let staleFileAge: TimeInterval = 24 * 60 * 60
@@ -309,7 +309,11 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
     }
 
     static func stageableType(of provider: NSItemProvider) -> UTType? {
-        provider.registeredContentTypesForOpenInPlace.first ?? stageableType(among: provider.registeredContentTypes)
+        if #available(iOS 16, *) {
+            return provider.registeredContentTypesForOpenInPlace.first ?? stageableType(among: provider.registeredContentTypes)
+        }
+        return provider.registeredTypeIdentifiers(fileOptions: .openInPlace).lazy.compactMap { UTType($0) }.first
+            ?? stageableType(among: provider.registeredTypeIdentifiers.compactMap { UTType($0) })
     }
 
     private static func stageableType(among types: [UTType]) -> UTType? {
@@ -445,7 +449,7 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
     private static func removeStagedFiles(_ guestPaths: [String]) {
         let hostDir = hostDirectory
         for guestPath in guestPaths {
-            try? FileManager.default.removeItem(at: hostDir.appending(path: (guestPath as NSString).lastPathComponent))
+            try? FileManager.default.removeItem(at: hostDir.appendingPathComponent((guestPath as NSString).lastPathComponent))
         }
     }
 
@@ -482,12 +486,12 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
         if progress.isCancelled {
             throw CocoaError(.userCancelled)
         }
-        if clonefile(source.path(percentEncoded: false), destination.path(percentEncoded: false), 0) == 0 {
+        if clonefile(source.path, destination.path, 0) == 0 {
             progress.completedUnitCount = progress.totalUnitCount
             return
         }
         let input = try FileHandle(forReadingFrom: source)
-        FileManager.default.createFile(atPath: destination.path(percentEncoded: false), contents: nil)
+        FileManager.default.createFile(atPath: destination.path, contents: nil)
         let output = try FileHandle(forWritingTo: destination)
         while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
             if progress.isCancelled {
@@ -512,7 +516,7 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
             var candidate = "\(cleanName)-\(stamp)\(suffix)"
             var counter = 1
             while reservedNames.contains(candidate)
-                || FileManager.default.fileExists(atPath: directory.appending(path: candidate).path(percentEncoded: false))
+                || FileManager.default.fileExists(atPath: directory.appendingPathComponent(candidate).path)
             {
                 candidate = "\(cleanName)-\(stamp)-\(counter)\(suffix)"
                 counter += 1
@@ -523,11 +527,11 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
         defer {
             lock.withLock { _ = reservedNames.remove(fileName) }
         }
-        let destination = directory.appending(path: fileName)
+        let destination = directory.appendingPathComponent(fileName)
         try write(destination)
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o644, .modificationDate: Date()],
-            ofItemAtPath: destination.path(percentEncoded: false)
+            ofItemAtPath: destination.path
         )
         return Self.guestDirectory + "/" + fileName
     }
@@ -545,7 +549,7 @@ final nonisolated class HostPasteStaging: @unchecked Sendable {
                 let result: Result<String?, any Error>
                 do {
                     for guestPath in guestPaths {
-                        let hostFile = hostDir.appending(path: (guestPath as NSString).lastPathComponent)
+                        let hostFile = hostDir.appendingPathComponent((guestPath as NSString).lastPathComponent)
                         try await targetRuntime.fileSystem.writeFile(guestPath, contents: Data(contentsOf: hostFile), permissions: 0o644)
                     }
                     result = .success(joined)

@@ -2,11 +2,11 @@
     import Darwin
     import Foundation
     import Network
-    import Observation
+    import Perception
     import QuartzCore
     import SwiptermKit
 
-    @Observable
+    @Perceptible
     final class SwiptJIT {
         enum Status: Equatable {
             case searching
@@ -25,7 +25,7 @@
 
         private static let serviceType = "_swipt._tcp"
         private static let framesBeforeHandshake = 2
-        private static let framesTimeout = Duration.milliseconds(500)
+        private static let framesTimeout: TimeInterval = 0.5
 
         private(set) var isPrepared = LinuxRuntime.isJITPrepared
         private(set) var isEnabled: Bool
@@ -42,16 +42,16 @@
             status == .connected || status == .enabling
         }
 
-        @ObservationIgnored private let store: PreferenceStore
-        @ObservationIgnored private var browser: NWBrowser?
-        @ObservationIgnored private var candidates: [NWBrowser.Result] = []
-        @ObservationIgnored private var server: URL?
-        @ObservationIgnored private var serverName: String?
-        @ObservationIgnored private var pendingReconnect = false
-        @ObservationIgnored private var pendingUserInitiated = false
-        @ObservationIgnored private var connection: Task<Void, Never>?
-        @ObservationIgnored private var enableTask: Task<Void, Never>?
-        @ObservationIgnored private var generation: UInt64 = 0
+        @PerceptionIgnored private let store: PreferenceStore
+        @PerceptionIgnored private var browser: NWBrowser?
+        @PerceptionIgnored private var candidates: [NWBrowser.Result] = []
+        @PerceptionIgnored private var server: URL?
+        @PerceptionIgnored private var serverName: String?
+        @PerceptionIgnored private var pendingReconnect = false
+        @PerceptionIgnored private var pendingUserInitiated = false
+        @PerceptionIgnored private var connection: Task<Void, Never>?
+        @PerceptionIgnored private var enableTask: Task<Void, Never>?
+        @PerceptionIgnored private var generation: UInt64 = 0
 
         init(store: PreferenceStore) {
             self.store = store
@@ -265,7 +265,7 @@
                 let link = CADisplayLink(target: counter, selector: #selector(FrameCounter.step))
                 link.add(to: .main, forMode: .common)
                 Task {
-                    try? await Task.sleep(for: framesTimeout)
+                    try? await Task.sleep(seconds: framesTimeout)
                     counter.finish(link)
                 }
             }

@@ -1,4 +1,5 @@
 import GhosttyTerminal
+import Perception
 import SwiftUI
 
 struct ProvisioningView: View {
@@ -9,61 +10,61 @@ struct ProvisioningView: View {
     @State private var isPresentingFailure = false
 
     var body: some View {
-        ZStack {
-            backgroundColor
-                .ignoresSafeArea()
-            if let terminal {
-                TerminalSurfaceView(
-                    surfaceView: terminal.surfaceView,
-                    state: terminal.state,
-                    isActive: false,
-                    isVisible: true
-                )
-            }
-            if terminal?.hasVisibleOutput != true, creation.state == .running {
-                ProgressView()
-                    .controlSize(.large)
-            }
-        }
-        .navigationTitle(Text(verbatim: creation.name))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: creation.activatesWhenFinished ? .cancellationAction : .primaryAction) {
-                Button("Cancel", role: .cancel) {
-                    creation.cancel()
+        WithPerceptionTracking {
+            ZStack {
+                backgroundColor
+                    .ignoresSafeArea()
+                if let terminal {
+                    TerminalSurfaceView(
+                        surfaceView: terminal.surfaceView,
+                        state: terminal.state,
+                        isActive: false,
+                        isVisible: true
+                    )
+                }
+                if terminal?.hasVisibleOutput != true, creation.state == .running {
+                    ProgressView()
+                        .controlSize(.large)
                 }
             }
-            if failure != nil {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Retry") {
-                        creation.start()
+            .navigationTitle(Text(verbatim: creation.name))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: creation.activatesWhenFinished ? .cancellationAction : .primaryAction) {
+                    Button("Cancel", role: .cancel) {
+                        creation.cancel()
                     }
                 }
             }
-        }
-        .alert("Couldn’t Create Container", isPresented: $isPresentingFailure, presenting: failure) { _ in
-            Button("Retry") {
-                creation.start()
+            .toolbarItemCompat(isPresent: failure != nil, placement: .confirmationAction) {
+                Button("Retry") {
+                    creation.start()
+                }
             }
-            Button("Copy Output") {
-                UIPasteboard.general.string = creation.console.text
+            .alert("Couldn’t Create Container", isPresented: $isPresentingFailure, presenting: failure) { _ in
+                Button("Retry") {
+                    creation.start()
+                }
+                Button("Copy Output") {
+                    UIPasteboard.general.string = creation.console.text
+                }
+                Button("Cancel", role: .cancel) {
+                    creation.cancel()
+                }
+            } message: { failure in
+                Text(failure)
             }
-            Button("Cancel", role: .cancel) {
-                creation.cancel()
+            .onChangeCompat(of: failure, initial: true) { failure in
+                isPresentingFailure = failure != nil
             }
-        } message: { failure in
-            Text(failure)
-        }
-        .onChange(of: failure, initial: true) { _, failure in
-            isPresentingFailure = failure != nil
-        }
-        .onAppear {
-            let terminal = SetupTerminal(creation: creation, settings: settings)
-            terminal.attach()
-            self.terminal = terminal
-        }
-        .onDisappear {
-            terminal?.detach()
+            .onAppear {
+                let terminal = SetupTerminal(creation: creation, settings: settings)
+                terminal.attach()
+                self.terminal = terminal
+            }
+            .onDisappear {
+                terminal?.detach()
+            }
         }
     }
 
@@ -82,7 +83,7 @@ struct ProvisioningView: View {
     }
 }
 
-@Observable
+@Perceptible
 private final class SetupTerminal {
     let state: TerminalViewState
     let extras: TerminalExtras
@@ -90,9 +91,9 @@ private final class SetupTerminal {
 
     private(set) var hasVisibleOutput: Bool
 
-    @ObservationIgnored private let console: ConsoleBuffer
-    @ObservationIgnored private let session: InMemoryTerminalSession
-    @ObservationIgnored private var subscription: UUID?
+    @PerceptionIgnored private let console: ConsoleBuffer
+    @PerceptionIgnored private let session: InMemoryTerminalSession
+    @PerceptionIgnored private var subscription: UUID?
 
     init(creation: ContainerCreation, settings: AppSettings) {
         console = creation.console

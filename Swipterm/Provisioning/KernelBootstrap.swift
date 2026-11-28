@@ -499,7 +499,7 @@ nonisolated struct KernelBootstrap: Sendable {
         }
         let series = (metaEntry["run_depends"] as! [String]).compactMap { dependency -> String? in
             let name = dependency.prefix { $0 != ">" && $0 != "<" && $0 != "=" }
-            return name.wholeMatch(of: /linux[0-9]+\.[0-9]+/) != nil ? String(name) : nil
+            return name.range(of: #"linux[0-9]+\.[0-9]+"#, options: [.regularExpression, .anchored]) == name.startIndex ..< name.endIndex ? String(name) : nil
         }
         guard let kernel = series.first, let kernelEntry = try Self.xbpsEntry(kernel, in: index) else {
             throw KernelBootstrapError.kernelUnavailable(distribution.displayName)
@@ -705,7 +705,7 @@ nonisolated struct KernelBootstrap: Sendable {
         var database = try PropertyListSerialization.propertyList(from: builder.contents(of: databasePath)!, format: nil) as! [String: Any]
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .gmt
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "yyyy-MM-dd HH:mm 'UTC'"
         let installDate = formatter.string(from: Date())
         for item in installed {

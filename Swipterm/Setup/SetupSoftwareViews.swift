@@ -23,8 +23,9 @@ struct SetupSSHView: View {
                     Text(verbatim: "SSH")
                 }
                 if ssh.isEnabled {
-                    LabeledContent("Port") {
+                    LabeledContentCompat("Port") {
                         TextField("Port", text: $ssh.port, prompt: Text(verbatim: String(SSHServer.defaultPort)))
+                            .foregroundStyle(.primary)
                             .labelsHidden()
                             .multilineTextAlignment(.trailing)
                             .keyboardType(.numberPad)
@@ -46,7 +47,7 @@ struct SetupSSHView: View {
                         Button {
                             isEditingPublicKey = true
                         } label: {
-                            LabeledContent("Public Key") {
+                            LabeledContentCompat("Public Key") {
                                 if ssh.authorizedKeys.isEmpty {
                                     Text("Not Configured")
                                         .foregroundStyle(.secondary)
@@ -60,7 +61,7 @@ struct SetupSSHView: View {
                 }
             }
         }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboardInteractivelyCompat()
         .modifier(FormColumnModifier())
         .navigationTitle(Text(verbatim: "SSH"))
         .navigationBarTitleDisplayMode(.inline)
@@ -82,7 +83,7 @@ private struct PublicKeySheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStackCompat {
             Form {
                 Section {
                     CodeEditor(text: $text, textStyle: .body)
@@ -145,7 +146,7 @@ struct SetupSoftwareView: View {
                 NavigationLink {
                     SetupSSHView(ssh: $ssh)
                 } label: {
-                    LabeledContent {
+                    LabeledContentCompat {
                         if ssh.isEnabled {
                             Text(verbatim: ssh.port)
                         } else {

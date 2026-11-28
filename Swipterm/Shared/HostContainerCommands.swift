@@ -113,7 +113,7 @@ nonisolated extension HostCommands {
                 case "--shell":
                     LoginShell.allCases.map { ($0.rawValue, $0.displayName) }
                 case "--tool":
-                    DeveloperTool.allCases.map { ($0.rawValue, String(localized: $0.displayName)) }
+                    DeveloperTool.allCases.map { ($0.rawValue, $0.displayName) }
                 case "--agent":
                     CodingAgent.allCases.map { ($0.executableName, $0.displayName) }
                 case "--ssh-auth":
@@ -301,7 +301,7 @@ nonisolated extension HostCommands {
             guard shell == nil else {
                 throw Failure(message: "--shell requires --distribution", status: 2)
             }
-            guard let archive = URL(string: url), ["http", "https"].contains(archive.scheme?.lowercased()), archive.host() != nil else {
+            guard let archive = URL(string: url), ["http", "https"].contains(archive.scheme?.lowercased()), archive.host != nil else {
                 throw Failure(message: "invalid URL: \(url)")
             }
             source = .remoteArchive(archive)
@@ -515,7 +515,7 @@ nonisolated extension HostCommands {
     }
 
     private static func absolutePath(_ path: String, in directory: String) -> String {
-        URL(filePath: path, relativeTo: URL(filePath: directory, directoryHint: .isDirectory)).standardizedFileURL.path(percentEncoded: false)
+        URL(fileURLWithPath: path, isDirectory: false, relativeTo: URL(fileURLWithPath: directory, isDirectory: true)).standardizedFileURL.path
     }
 
     private static func describe(_ error: any Error) -> String {

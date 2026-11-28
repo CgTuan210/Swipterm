@@ -1,3 +1,4 @@
+import Perception
 import SwiftUI
 
 @main
@@ -44,59 +45,61 @@ private struct ContentView: View {
     }
 
     var body: some View {
-        let system = services.system
-        let containers = services.containers
-        let creation = containers.creations.first
-        Group {
-            switch system.state {
-            case .checking:
-                Color.clear
-            case .setup:
-                NavigationStack {
-                    if let creation {
-                        ProvisioningView(creation: creation)
-                            .id(creation.attempt)
-                    } else {
-                        SetupView(draft: $setupDraft) { _ in }
+        WithPerceptionTracking {
+            let system = services.system
+            let containers = services.containers
+            let creation = containers.creations.first
+            Group {
+                switch system.state {
+                case .checking:
+                    Color.clear
+                case .setup:
+                    NavigationStackCompat {
+                        if let creation {
+                            ProvisioningView(creation: creation)
+                                .id(creation.attempt)
+                        } else {
+                            SetupView(draft: $setupDraft) { _ in }
+                        }
                     }
+                    #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
+                    .id(screenshotLocale)
+                    #endif
+                case .booting, .running, .shuttingDown, .halted, .failed:
+                    TerminalContainerView(sessionManager: sessionManager, showSettings: $showSettings)
                 }
-                #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
-                .id(screenshotLocale)
+            }
+            .sheet(isPresented: $showSettings) {
+                SettingsView()
+            }
+            .modifier(KeepScreenAwakeModifier(
+                isRequired: system.state == .shuttingDown || containers.creations.contains { $0.state == .running } || !containers.exportProgress.isEmpty
+            ))
+            .modifier(OpenURLPromptModifier())
+            .modifier(BootFailurePromptModifier())
+            .onChangeCompat(of: system.state) { state in
+                switch state {
+                case .running:
+                    setupDraft = SetupDraft()
+                case .setup, .shuttingDown, .failed:
+                    showSettings = false
+                default:
+                    break
+                }
+            }
+            #if !SWIPTERM_STORE_SCREENSHOTS || !targetEnvironment(simulator)
+            .task {
+                system.onWillShutdown = {
+                    sessionManager.closeAll()
+                }
+                #if DEBUG || SIDELOAD
+                    services.jit.start()
                 #endif
-            case .booting, .running, .shuttingDown, .halted, .failed:
-                TerminalContainerView(sessionManager: sessionManager, showSettings: $showSettings)
+                await services.fonts.bootstrap()
+                system.bootstrap()
             }
-        }
-        .sheet(isPresented: $showSettings) {
-            SettingsView()
-        }
-        .modifier(KeepScreenAwakeModifier(
-            isRequired: system.state == .shuttingDown || containers.creations.contains { $0.state == .running } || !containers.exportProgress.isEmpty
-        ))
-        .modifier(OpenURLPromptModifier())
-        .modifier(BootFailurePromptModifier())
-        .onChange(of: system.state) { _, state in
-            switch state {
-            case .running:
-                setupDraft = SetupDraft()
-            case .setup, .shuttingDown, .failed:
-                showSettings = false
-            default:
-                break
-            }
-        }
-        #if !SWIPTERM_STORE_SCREENSHOTS || !targetEnvironment(simulator)
-        .task {
-            system.onWillShutdown = {
-                sessionManager.closeAll()
-            }
-            #if DEBUG || SIDELOAD
-                services.jit.start()
             #endif
-            await services.fonts.bootstrap()
-            system.bootstrap()
         }
-        #endif
     }
 }
 
@@ -105,7 +108,7 @@ private struct KeepScreenAwakeModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: isRequired, initial: true) { _, keepsAwake in
+            .onChangeCompat(of: isRequired, initial: true) { keepsAwake in
                 UIApplication.shared.isIdleTimerDisabled = keepsAwake
             }
     }

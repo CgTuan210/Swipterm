@@ -1,5 +1,5 @@
 import GhosttyTerminal
-import Observation
+import Perception
 import SwiftUI
 import UIKit
 
@@ -15,94 +15,96 @@ struct TerminalContainerView: View {
     @State private var notificationFailure: String?
 
     var body: some View {
-        let isRunning = sessionManager.services.system.state == .running
-        TerminalSplitViewRepresentable(
-            sessionManager: sessionManager,
-            splitState: splitState,
-            actualHorizontalSizeClass: horizontalSizeClass,
-            isRunning: isRunning,
-            onOpenSettings: { showSettings = true },
-            onSetupCallbacks: setupCallbacks
-        )
-        .ignoresSafeArea()
-        .modifier(HorizontalBarsOnlyModifier())
-        .background {
-            if isRunning {
-                TerminalKeyboardShortcuts(
-                    onNewSession: { sessionManager.addSession() },
-                    onCloseSession: {
-                        if let id = sessionManager.activeSessionID {
-                            sessionManager.closeSession(id: id)
-                        }
-                    },
-                    onPreviousSession: { sessionManager.selectAdjacentSession(offset: -1) },
-                    onNextSession: { sessionManager.selectAdjacentSession(offset: 1) },
-                    onOpenSettings: { showSettings = true },
-                    onFind: { sessionManager.activeSession?.search.present() },
-                    onFindNext: { sessionManager.activeSession?.search.navigate(.older) },
-                    onFindPrevious: { sessionManager.activeSession?.search.navigate(.newer) }
-                )
-            }
-        }
-        .alert(
-            "Paste Potentially Unsafe Text?",
-            isPresented: Binding {
-                pendingPaste != nil
-            } set: { isPresented in
-                if !isPresented {
-                    pendingPaste = nil
+        WithPerceptionTracking {
+            let isRunning = sessionManager.services.system.state == .running
+            TerminalSplitViewRepresentable(
+                sessionManager: sessionManager,
+                splitState: splitState,
+                actualHorizontalSizeClass: horizontalSizeClass,
+                isRunning: isRunning,
+                onOpenSettings: { showSettings = true },
+                onSetupCallbacks: setupCallbacks
+            )
+            .ignoresSafeArea()
+            .modifier(HorizontalBarsOnlyModifier())
+            .background {
+                if isRunning {
+                    TerminalKeyboardShortcuts(
+                        onNewSession: { sessionManager.addSession() },
+                        onCloseSession: {
+                            if let id = sessionManager.activeSessionID {
+                                sessionManager.closeSession(id: id)
+                            }
+                        },
+                        onPreviousSession: { sessionManager.selectAdjacentSession(offset: -1) },
+                        onNextSession: { sessionManager.selectAdjacentSession(offset: 1) },
+                        onOpenSettings: { showSettings = true },
+                        onFind: { sessionManager.activeSession?.search.present() },
+                        onFindNext: { sessionManager.activeSession?.search.navigate(.older) },
+                        onFindPrevious: { sessionManager.activeSession?.search.navigate(.newer) }
+                    )
                 }
-            },
-            presenting: pendingPaste
-        ) { request in
-            Button("Paste") {
-                request.respond(allow: true)
             }
-            Button("Cancel", role: .cancel) {
-                request.respond(allow: false)
+            .alert(
+                "Paste Potentially Unsafe Text?",
+                isPresented: Binding {
+                    pendingPaste != nil
+                } set: { isPresented in
+                    if !isPresented {
+                        pendingPaste = nil
+                    }
+                },
+                presenting: pendingPaste
+            ) { request in
+                Button("Paste") {
+                    request.respond(allow: true)
+                }
+                Button("Cancel", role: .cancel) {
+                    request.respond(allow: false)
+                }
+            } message: { _ in
+                Text("This text contains line breaks and may run commands as soon as it is pasted.")
             }
-        } message: { _ in
-            Text("This text contains line breaks and may run commands as soon as it is pasted.")
-        }
-        .alert("Couldn’t Paste", isPresented: Binding {
-            pasteFailure != nil
-        } set: { presented in
-            if !presented {
-                pasteFailure = nil
+            .alert("Couldn’t Paste", isPresented: Binding {
+                pasteFailure != nil
+            } set: { presented in
+                if !presented {
+                    pasteFailure = nil
+                }
+            }, presenting: pasteFailure) { _ in
+            } message: { failure in
+                Text(failure)
             }
-        }, presenting: pasteFailure) { _ in
-        } message: { failure in
-            Text(failure)
-        }
-        .alert("Couldn’t Show Notification", isPresented: Binding {
-            notificationFailure != nil
-        } set: { presented in
-            if !presented {
-                notificationFailure = nil
+            .alert("Couldn’t Show Notification", isPresented: Binding {
+                notificationFailure != nil
+            } set: { presented in
+                if !presented {
+                    notificationFailure = nil
+                }
+            }, presenting: notificationFailure) { _ in
+            } message: { failure in
+                Text(failure)
             }
-        }, presenting: notificationFailure) { _ in
-        } message: { failure in
-            Text(failure)
-        }
-        .onChange(of: showSettings, initial: true) { _, isPresented in
-            splitState.isSettingsPresented = isPresented
-        }
-        .onChange(of: isRunning) { _, isRunning in
-            if !isRunning {
-                splitState.isShortcutsPresented = false
+            .onChangeCompat(of: showSettings, initial: true) { isPresented in
+                splitState.isSettingsPresented = isPresented
             }
-        }
-        .onChange(of: sessionManager.sessions.isEmpty) { _, isEmpty in
-            guard isEmpty else { return }
-            switch sessionManager.services.system.state {
-            case .booting, .running, .shuttingDown, .failed:
+            .onChangeCompat(of: isRunning) { isRunning in
+                if !isRunning {
+                    splitState.isShortcutsPresented = false
+                }
+            }
+            .onChangeCompat(of: sessionManager.sessions.isEmpty) { isEmpty in
+                guard isEmpty else { return }
+                switch sessionManager.services.system.state {
+                case .booting, .running, .shuttingDown, .failed:
+                    sessionManager.ensureInitialSession()
+                default:
+                    break
+                }
+            }
+            .onAppear {
                 sessionManager.ensureInitialSession()
-            default:
-                break
             }
-        }
-        .onAppear {
-            sessionManager.ensureInitialSession()
         }
     }
 
@@ -156,7 +158,7 @@ struct TerminalContainerView: View {
     }
 }
 
-@Observable
+@Perceptible
 private final class TerminalSplitPresentationState {
     var isSidebarOverlayVisible = false
     var isSidebarVisible = false
@@ -184,7 +186,7 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
         Coordinator(splitState: splitState, onOpenSettings: onOpenSettings)
     }
 
-    func makeUIViewController(context: Context) -> UISplitViewController {
+    func makeUIViewController(context: Context) -> UIViewController {
         let splitViewController = UISplitViewController(style: .doubleColumn)
         splitViewController.delegate = context.coordinator
         splitViewController.primaryBackgroundStyle = .sidebar
@@ -214,7 +216,9 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
             #endif
         )
         primaryHosting.view.backgroundColor = .clear
-        primaryHosting.safeAreaRegions = .container
+        if #available(iOS 16.4, *) {
+            primaryHosting.safeAreaRegions = .container
+        }
         if #available(iOS 26.0, *) {
             let cornerProbe = WindowCornerProbeView { leading in
                 cornerMetrics.windowLeadingRadius = leading
@@ -237,16 +241,29 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
         coordinator.secondaryHosting = secondaryHosting
 
         splitViewController.setViewController(primaryHosting, for: .primary)
-        splitViewController.setViewController(secondaryHosting, for: .secondary)
-        return splitViewController
+        if #available(iOS 17, *) {
+            splitViewController.setViewController(secondaryHosting, for: .secondary)
+            return splitViewController
+        }
+        splitViewController.setViewController(UINavigationController(rootViewController: secondaryHosting), for: .secondary)
+        let container = UIViewController()
+        container.addChild(splitViewController)
+        splitViewController.view.frame = container.view.bounds
+        splitViewController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.view.addSubview(splitViewController.view)
+        splitViewController.didMove(toParent: container)
+        return container
     }
 
-    func updateUIViewController(_ splitViewController: UISplitViewController, context: Context) {
+    func updateUIViewController(_: UIViewController, context: Context) {
+        let splitViewController = context.coordinator.splitViewController!
         context.coordinator.onOpenSettings = onOpenSettings
         #if SWIPTERM_STORE_SCREENSHOTS && targetEnvironment(simulator)
             let isRTL = context.environment.layoutDirection == .rightToLeft
             splitViewController.view.semanticContentAttribute = isRTL ? .forceRightToLeft : .forceLeftToRight
-            splitViewController.traitOverrides.layoutDirection = isRTL ? .rightToLeft : .leftToRight
+            if #available(iOS 17, *) {
+                splitViewController.traitOverrides.layoutDirection = isRTL ? .rightToLeft : .leftToRight
+            }
         #endif
         applyLayoutBehavior(to: splitViewController, coordinator: context.coordinator)
         applyRunningState(to: splitViewController)
@@ -270,14 +287,27 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
         guard coordinator.lastIsCompact != isCompact else { return }
         coordinator.lastIsCompact = isCompact
 
-        if isCompact {
-            splitViewController.traitOverrides.horizontalSizeClass = .regular
-            splitViewController.preferredSplitBehavior = .overlay
-            coordinator.secondaryHosting?.traitOverrides.horizontalSizeClass = .compact
+        if #available(iOS 17, *) {
+            if isCompact {
+                splitViewController.traitOverrides.horizontalSizeClass = .regular
+                splitViewController.preferredSplitBehavior = .overlay
+                coordinator.secondaryHosting?.traitOverrides.horizontalSizeClass = .compact
+            } else {
+                splitViewController.traitOverrides.remove(UITraitHorizontalSizeClass.self)
+                splitViewController.preferredSplitBehavior = .automatic
+                coordinator.secondaryHosting?.traitOverrides.remove(UITraitHorizontalSizeClass.self)
+            }
         } else {
-            splitViewController.traitOverrides.remove(UITraitHorizontalSizeClass.self)
-            splitViewController.preferredSplitBehavior = .automatic
-            coordinator.secondaryHosting?.traitOverrides.remove(UITraitHorizontalSizeClass.self)
+            let secondaryHosting = coordinator.secondaryHosting!
+            splitViewController.parent!.setOverrideTraitCollection(
+                isCompact ? UITraitCollection(horizontalSizeClass: .regular) : nil,
+                forChild: splitViewController
+            )
+            splitViewController.preferredSplitBehavior = isCompact ? .overlay : .automatic
+            secondaryHosting.navigationController!.setOverrideTraitCollection(
+                isCompact ? UITraitCollection(horizontalSizeClass: .compact) : nil,
+                forChild: secondaryHosting
+            )
         }
     }
 
@@ -328,17 +358,26 @@ private struct TerminalDetailView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var body: some View {
-        let isRunning = sessionManager.services.system.state == .running
-        GeometryReader { column in
-            terminalContent
-                .toolbar { toolbar(columnWidth: column.size.width, isRunning: isRunning) }
-        }
-        .navigationTitle(isRunning && horizontalSizeClass == .regular ? "" : (sessionManager.activeSession?.title ?? ""))
-        .navigationBarTitleDisplayMode(.inline)
-        .modifier(HorizontalBarsOnlyModifier())
-        .sheet(isPresented: Bindable(splitState).isShortcutsPresented) {
-            NavigationStack {
-                ManageShortcutsView(services: sessionManager.services)
+        WithPerceptionTracking {
+            let isRunning = sessionManager.services.system.state == .running
+            GeometryReader { column in
+                WithPerceptionTracking {
+                    if #available(iOS 16, *) {
+                        terminalContent
+                            .toolbar { toolbar(columnWidth: column.size.width, isRunning: isRunning) }
+                    } else {
+                        terminalContent
+                            .toolbar { legacyToolbar(columnWidth: column.size.width, isRunning: isRunning) }
+                    }
+                }
+            }
+            .navigationTitle(isRunning && horizontalSizeClass == .regular ? "" : (sessionManager.activeSession?.title ?? ""))
+            .navigationBarTitleDisplayMode(.inline)
+            .modifier(HorizontalBarsOnlyModifier())
+            .sheet(isPresented: Perception.Bindable(splitState).isShortcutsPresented) {
+                NavigationStackCompat {
+                    ManageShortcutsView(services: sessionManager.services)
+                }
             }
         }
     }
@@ -346,22 +385,24 @@ private struct TerminalDetailView: View {
     private var terminalContent: some View {
         ZStack {
             ForEach(sessionManager.sessions) { session in
-                let isSelected = session.id == sessionManager.activeSessionID
-                TerminalSessionContentView(
-                    session: session,
-                    isActive: isSelected && splitState.isTerminalInputActive && session.phase == .running && !session.search.isEditing,
-                    isVisible: isSelected
-                ) {
-                    sessionManager.closeSession(id: session.id)
-                }
-                .opacity(isSelected ? 1 : 0)
-                .zIndex(isSelected ? 1 : 0)
-                .allowsHitTesting(isSelected)
-                .onAppear {
-                    onSetupCallbacks(session)
-                }
-                .onChange(of: isSelected, initial: true) { _, isSelected in
-                    session.search.setSurfaceActive(isSelected)
+                WithPerceptionTracking {
+                    let isSelected = session.id == sessionManager.activeSessionID
+                    TerminalSessionContentView(
+                        session: session,
+                        isActive: isSelected && splitState.isTerminalInputActive && session.phase == .running && !session.search.isEditing,
+                        isVisible: isSelected
+                    ) {
+                        sessionManager.closeSession(id: session.id)
+                    }
+                    .opacity(isSelected ? 1 : 0)
+                    .zIndex(isSelected ? 1 : 0)
+                    .allowsHitTesting(isSelected)
+                    .onAppear {
+                        onSetupCallbacks(session)
+                    }
+                    .onChangeCompat(of: isSelected, initial: true) { isSelected in
+                        session.search.setSurfaceActive(isSelected)
+                    }
                 }
             }
         }
@@ -379,30 +420,13 @@ private struct TerminalDetailView: View {
         }
     }
 
+    @available(iOS 16, *)
     @ToolbarContentBuilder
     private func toolbar(columnWidth: CGFloat, isRunning: Bool) -> some ToolbarContent {
         if isRunning {
             if !splitState.isSidebarVisible {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Section("New") {
-                            NewSessionMenuItems(sessionManager: sessionManager, onAdd: {})
-                        }
-                        Section {
-                            Button {
-                                sessionManager.activeSession?.search.present()
-                            } label: {
-                                Label("Find", systemImage: "magnifyingglass")
-                            }
-                            Button {
-                                splitState.isShortcutsPresented = true
-                            } label: {
-                                Label("Manage Shortcuts", systemImage: "slider.horizontal.3")
-                            }
-                        }
-                    } label: {
-                        Label("Others", systemImage: "ellipsis")
-                    }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    othersMenu
                 }
             }
             if horizontalSizeClass == .regular {
@@ -418,6 +442,46 @@ private struct TerminalDetailView: View {
                     ToolbarItem(placement: .principal) { tabBar }
                 }
             }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private func legacyToolbar(columnWidth: CGFloat, isRunning: Bool) -> some ToolbarContent {
+        ToolbarItemGroup(placement: .navigationBarTrailing) {
+            if isRunning, !splitState.isSidebarVisible {
+                othersMenu
+            }
+        }
+        ToolbarItemGroup(placement: .principal) {
+            if isRunning, horizontalSizeClass == .regular {
+                TerminalTabBar(
+                    sessionManager: sessionManager,
+                    showsActiveSessionOnly: splitState.isSidebarVisible,
+                    columnWidth: columnWidth
+                )
+            }
+        }
+    }
+
+    private var othersMenu: some View {
+        Menu {
+            Section("New") {
+                NewSessionMenuItems(sessionManager: sessionManager, onAdd: {})
+            }
+            Section {
+                Button {
+                    sessionManager.activeSession?.search.present()
+                } label: {
+                    Label("Find", systemImage: "magnifyingglass")
+                }
+                Button {
+                    splitState.isShortcutsPresented = true
+                } label: {
+                    Label("Manage Shortcuts", systemImage: "slider.horizontal.3")
+                }
+            }
+        } label: {
+            Label("Others", systemImage: "ellipsis")
         }
     }
 }

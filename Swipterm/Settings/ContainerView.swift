@@ -1,3 +1,4 @@
+import Perception
 import SwiftUI
 
 struct ContainerView: View {
@@ -23,110 +24,112 @@ struct ContainerView: View {
     }
 
     var body: some View {
-        let isActive = container.id == store.activeContainerID
-        let occupancy = store.occupancy(of: container.id)
-        Form {
-            Section {
-                if let distribution = container.metadata.distribution {
-                    LabeledContent("Distribution") {
-                        Text(verbatim: distribution.displayName)
-                    }
-                }
-                LabeledContent("Data Size") {
-                    if let dataSize {
-                        Text(dataSize.formatted(.byteCount(style: .file)))
-                    }
-                }
-                switch occupancy {
-                case let .mounted(path, readOnly):
-                    LabeledContent("Status") {
-                        if readOnly {
-                            Text("Mounted Read-Only at \(Text(verbatim: path))")
-                        } else {
-                            Text("Mounted at \(Text(verbatim: path))")
+        WithPerceptionTracking {
+            let isActive = container.id == store.activeContainerID
+            let occupancy = store.occupancy(of: container.id)
+            Form {
+                Section {
+                    if let distribution = container.metadata.distribution {
+                        LabeledContentCompat("Distribution") {
+                            Text(verbatim: distribution.displayName)
                         }
                     }
-                case .entered:
-                    LabeledContent("Status") {
-                        Text("In Use")
+                    LabeledContentCompat("Data Size") {
+                        if let dataSize {
+                            Text(dataSize.formatted(.byteCount(style: .file)))
+                        }
                     }
-                case .exporting, nil:
-                    EmptyView()
+                    switch occupancy {
+                    case let .mounted(path, readOnly):
+                        LabeledContentCompat("Status") {
+                            if readOnly {
+                                Text("Mounted Read-Only at \(Text(verbatim: path))")
+                            } else {
+                                Text("Mounted at \(Text(verbatim: path))")
+                            }
+                        }
+                    case .entered:
+                        LabeledContentCompat("Status") {
+                            Text("In Use")
+                        }
+                    case .exporting, nil:
+                        EmptyView()
+                    }
                 }
-            }
-            Section("Actions") {
-                if !isActive {
-                    Button("Activate") {
-                        dismissSettings()
-                        system.activate(container)
+                Section("Actions") {
+                    if !isActive {
+                        Button("Activate") {
+                            dismissSettings()
+                            system.activate(container)
+                        }
+                        .disabled(occupancy != nil)
+                    }
+                    Button("Export") {
+                        isConfirmingExport = true
+                    }
+                    .disabled(occupancy != nil || (isActive && system.state == .booting))
+                    Button("Delete", role: .destructive) {
+                        isConfirmingDelete = true
                     }
                     .disabled(occupancy != nil)
-                }
-                Button("Export") {
-                    isConfirmingExport = true
-                }
-                .disabled(occupancy != nil || (isActive && system.state == .booting))
-                Button("Delete", role: .destructive) {
-                    isConfirmingDelete = true
-                }
-                .disabled(occupancy != nil)
-                .confirmationDialog("Delete Container?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
-                    Button("Delete", role: .destructive) {
-                        do {
-                            try system.delete(container)
-                            dismiss()
-                        } catch {
-                            failure = Failure(title: "Couldn’t Delete Container", message: error.localizedDescription)
-                            isPresentingFailure = true
+                    .confirmationDialog("Delete Container?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+                        Button("Delete", role: .destructive) {
+                            do {
+                                try system.delete(container)
+                                dismiss()
+                            } catch {
+                                failure = Failure(title: "Couldn’t Delete Container", message: error.localizedDescription)
+                                isPresentingFailure = true
+                            }
                         }
                     }
                 }
             }
-        }
-        .navigationTitle(Text(verbatim: container.metadata.name))
-        .navigationBarTitleDisplayMode(.inline)
-        .alert("Export Container?", isPresented: $isConfirmingExport) {
-            Button("Export") {
-                export()
+            .navigationTitle(Text(verbatim: container.metadata.name))
+            .navigationBarTitleDisplayMode(.inline)
+            .alert("Export Container?", isPresented: $isConfirmingExport) {
+                Button("Export") {
+                    export()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                if isActive, system.state == .running {
+                    Text("Exporting takes a long time. The container shuts down during the export and restarts afterward.")
+                } else {
+                    Text("Exporting takes a long time.")
+                }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            if isActive, system.state == .running {
-                Text("Exporting takes a long time. The container shuts down during the export and restarts afterward.")
-            } else {
-                Text("Exporting takes a long time.")
+            .background {
+                ExportProgressAlert(containerName: container.metadata.name, progress: store.exportProgress[container.id]) {
+                    exportTask?.cancel()
+                } onDismiss: {
+                    isPresentingExportAlert = false
+                    isSavingArchive = exportedArchiveURL != nil
+                    isPresentingFailure = failure != nil
+                }
             }
-        }
-        .background {
-            ExportProgressAlert(containerName: container.metadata.name, progress: store.exportProgress[container.id]) {
-                exportTask?.cancel()
-            } onDismiss: {
-                isPresentingExportAlert = false
-                isSavingArchive = exportedArchiveURL != nil
-                isPresentingFailure = failure != nil
+            .onChangeCompat(of: store.exportProgress[container.id] != nil) { active in
+                if active {
+                    isPresentingExportAlert = true
+                }
             }
-        }
-        .onChange(of: store.exportProgress[container.id] != nil) { _, active in
-            if active {
-                isPresentingExportAlert = true
-            }
-        }
-        .interactiveDismissDisabled(store.exportProgress[container.id] != nil || isPresentingExportAlert)
-        .fileMover(isPresented: $isSavingArchive, file: exportedArchiveURL) { result in
-            if case let .failure(error) = result {
+            .interactiveDismissDisabled(store.exportProgress[container.id] != nil || isPresentingExportAlert)
+            .fileMoverCompat(isPresented: $isSavingArchive, file: exportedArchiveURL) { result in
+                if case let .failure(error) = result {
+                    try! FileManager.default.removeItem(at: exportedArchiveURL!)
+                    failure = Failure(title: "Couldn’t Export Container", message: error.localizedDescription)
+                    isPresentingFailure = true
+                }
+            } onCancellation: {
                 try! FileManager.default.removeItem(at: exportedArchiveURL!)
-                failure = Failure(title: "Couldn’t Export Container", message: error.localizedDescription)
-                isPresentingFailure = true
             }
-        } onCancellation: {
-            try! FileManager.default.removeItem(at: exportedArchiveURL!)
-        }
-        .alert(failure?.title ?? "", isPresented: $isPresentingFailure, presenting: failure) { _ in
-        } message: { failure in
-            Text(failure.message)
-        }
-        .task {
-            dataSize = await Task.detached(priority: .utility) { ContainerStore.dataSize(of: container) }.value
+            .alert(failure?.title ?? "", isPresented: $isPresentingFailure, presenting: failure) { _ in
+            } message: { failure in
+                Text(failure.message)
+            }
+            .task {
+                dataSize = await Task.detached(priority: .utility) { ContainerStore.dataSize(of: container) }.value
+            }
         }
     }
 
