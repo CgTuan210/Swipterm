@@ -4,6 +4,7 @@
     import Network
     import Perception
     import QuartzCore
+    import Security
     import SwiptermKit
 
     @Perceptible
@@ -24,8 +25,11 @@
         }
 
         private static let serviceType = "_swipt._tcp"
-        private static let csOpsStatus: UInt32 = 0
-        private static let csDebugged: UInt32 = 0x1000_0000
+        private nonisolated static let csOpsStatus: UInt32 = 0
+        private nonisolated static let csDebugged: UInt32 = 0x1000_0000
+        private nonisolated static let ptTraceMe: CInt = 0
+        private nonisolated static let ptDetach: CInt = 11
+        private nonisolated static let jitChildArgument = "--swipterm-enable-jit"
         private static let framesBeforeHandshake = 2
         private static let framesTimeout: TimeInterval = 0.5
 
@@ -105,14 +109,83 @@
             scheduleEnable()
         }
 
-        private static var isTraced: Bool {
+        #if !targetEnvironment(simulator)
+            /// On iOS < 26, a child calling ptrace(PT_TRACE_ME) causes XNU to mark both child and parent CS_DEBUGGED.
+            nonisolated static func enableUnsandboxedJIT() {
+                let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)
+                guard let ptraceSymbol = dlsym(rtldDefault, "ptrace") else { return }
+                typealias PTrace = @convention(c) (CInt, pid_t, UnsafeMutableRawPointer?, CInt) -> CInt
+                let ptrace = unsafeBitCast(ptraceSymbol, to: PTrace.self)
+
+                if CommandLine.argc == 2,
+                   let argument = CommandLine.unsafeArgv[1],
+                   String(cString: argument) == jitChildArgument
+                {
+                    _exit(ptrace(ptTraceMe, 0, nil, 0) == 0 ? 0 : 1)
+                }
+
+                if #available(iOS 26, *) {
+                    return
+                }
+                guard !isTraced, !isCodeSigningDebugged, hasNoSandboxEntitlement, let executable = CommandLine.unsafeArgv[0] else {
+                    return
+                }
+                var childArgument = Array(jitChildArgument.utf8CString)
+                var pid: pid_t = 0
+                let spawned = childArgument.withUnsafeMutableBufferPointer { buffer in
+                    var argv: [UnsafeMutablePointer<CChar>?] = [executable, buffer.baseAddress, nil]
+                    return posix_spawn(&pid, executable, nil, nil, &argv, currentEnviron())
+                }
+                guard spawned == 0 else {
+                    return
+                }
+                var status: CInt = 0
+                guard waitpid(pid, &status, WUNTRACED) == pid else {
+                    return
+                }
+                if (status & 0x7F) == 0x7F {
+                    _ = ptrace(ptDetach, pid, nil, 0)
+                    _ = kill(pid, SIGTERM)
+                    _ = waitpid(pid, nil, 0)
+                }
+            }
+
+            private nonisolated static var hasNoSandboxEntitlement: Bool {
+                let rtldDefault = UnsafeMutableRawPointer(bitPattern: -2)
+                guard let createSymbol = dlsym(rtldDefault, "SecTaskCreateFromSelf"),
+                      let copySymbol = dlsym(rtldDefault, "SecTaskCopyValueForEntitlement")
+                else {
+                    return false
+                }
+                typealias SecTaskCreate = @convention(c) (CFAllocator?) -> Unmanaged<CFTypeRef>?
+                typealias SecTaskCopy = @convention(c) (CFTypeRef, CFString, UnsafeMutablePointer<Unmanaged<CFError>?>?) -> Unmanaged<CFTypeRef>?
+                let create = unsafeBitCast(createSymbol, to: SecTaskCreate.self)
+                let copy = unsafeBitCast(copySymbol, to: SecTaskCopy.self)
+                guard let task = create(nil)?.takeRetainedValue(),
+                      let value = copy(task, "com.apple.private.security.no-sandbox" as CFString, nil)?.takeRetainedValue()
+                else {
+                    return false
+                }
+                return (value as? Bool) == true
+            }
+
+            private nonisolated static func currentEnviron() -> UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>? {
+                guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_NSGetEnviron") else {
+                    return nil
+                }
+                typealias GetEnviron = @convention(c) () -> UnsafeMutablePointer<UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?>
+                return unsafeBitCast(symbol, to: GetEnviron.self)().pointee
+            }
+        #endif
+
+        private nonisolated static var isTraced: Bool {
             var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
             var info = kinfo_proc()
             var size = MemoryLayout<kinfo_proc>.size
             return sysctl(&name, UInt32(name.count), &info, &size, nil, 0) == 0 && info.kp_proc.p_flag & P_TRACED != 0
         }
 
-        private static var isCodeSigningDebugged: Bool {
+        private nonisolated static var isCodeSigningDebugged: Bool {
             typealias CSOps = @convention(c) (pid_t, UInt32, UnsafeMutableRawPointer, Int) -> Int32
             let csops = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "csops"), to: CSOps.self)
             var flags: UInt32 = 0

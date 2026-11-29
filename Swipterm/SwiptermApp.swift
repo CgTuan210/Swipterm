@@ -2,6 +2,15 @@ import Perception
 import SwiftUI
 
 @main
+enum SwiptermMain {
+    static func main() {
+        #if (DEBUG || SIDELOAD) && !targetEnvironment(simulator)
+            SwiptJIT.enableUnsandboxedJIT()
+        #endif
+        SwiptermApp.main()
+    }
+}
+
 struct SwiptermApp: App {
     @State private var services = AppServices()
 
