@@ -264,17 +264,16 @@ jobs:
         env:
           BUILD_NUMBER: ${{ needs.calculate_version.outputs.build_number }}
           GH_TOKEN: ${{ github.token }}
-  deploy_pages:
-    name: Deploy APT repository
+  update_packages:
+    name: Update packages
     if: github.ref == 'refs/heads/main' && !cancelled() && !failure() && needs.calculate_version.outputs.app_changed == 'true'
     needs:
       - calculate_version
       - publish_nightly
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/pages.yml
+    uses: ./.github/workflows/update-packages.yml
+    secrets: inherit
   move_nightly:
     name: Move nightly
     if: github.ref == 'refs/heads/main' && !cancelled() && !failure() && needs.calculate_version.outputs.app_changed == 'false'

@@ -11,7 +11,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatal("usage: ci version | package | restamp_debs | metadata | altstore [-tag TAG] | apt | next_project_version <marketing version> | publish_testflight <marketing version> <project version> [release notes]")
+		log.Fatal("usage: ci version | package | restamp_debs | metadata | altstore [-tag TAG] | next_project_version <marketing version> | publish_testflight <marketing version> <project version> [release notes]")
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -26,8 +26,6 @@ func main() {
 		writeMetadata()
 	case "altstore":
 		buildAltStoreSource(os.Args[2:])
-	case "apt":
-		buildAPTRepository()
 	case "next_project_version":
 		if len(os.Args) < 3 {
 			log.Fatal("usage: ci next_project_version <marketing version>")
