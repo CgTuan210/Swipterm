@@ -20,15 +20,30 @@ import (
 )
 
 const (
-	ipaPath          = "build/Swipterm.ipa"
-	metadataPath     = "build/metadata.json"
-	altStorePath     = "build/altstore"
-	entitlementsPath = "Swipterm/Swipterm.entitlements"
+	ipaPath               = "build/Swipterm.ipa"
+	tipaPath              = "build/Swipterm.tipa"
+	metadataPath          = "build/metadata.json"
+	altStorePath          = "build/altstore"
+	entitlementsPath      = "Swipterm/Swipterm.entitlements"
+	jailbreakEntitlements = "Swipterm/Jailbreak.entitlements"
+	defaultRepository     = "swipt-automation/Swipterm"
+	packageDescription    = "A Linux environment and Ghostty-based terminal for iOS."
 )
 
 type metadata struct {
-	Version string      `json:"version"`
-	Build   json.Number `json:"build"`
+	Version  string        `json:"version"`
+	Build    json.Number   `json:"build"`
+	Packages []debMetadata `json:"packages,omitempty"`
+}
+
+type debMetadata struct {
+	Asset   string `json:"asset"`
+	Control string `json:"control"`
+	Size    int64  `json:"size"`
+	MD5     string `json:"md5"`
+	SHA1    string `json:"sha1"`
+	SHA256  string `json:"sha256"`
+	SHA512  string `json:"sha512"`
 }
 
 type source struct {
@@ -53,13 +68,14 @@ type app struct {
 }
 
 type appVersion struct {
-	Version      string `json:"version"`
-	BuildVersion string `json:"buildVersion"`
-	Date         string `json:"date"`
-	DownloadURL  string `json:"downloadURL"`
-	Size         int64  `json:"size"`
-	SHA256       string `json:"sha256"`
-	MinOSVersion string `json:"minOSVersion"`
+	Version         string `json:"version"`
+	AbsoluteVersion string `json:"absoluteVersion,omitempty"`
+	BuildVersion    string `json:"buildVersion"`
+	Date            string `json:"date"`
+	DownloadURL     string `json:"downloadURL"`
+	Size            int64  `json:"size"`
+	SHA256          string `json:"sha256"`
+	MinOSVersion    string `json:"minOSVersion"`
 }
 
 type permissions struct {
@@ -69,11 +85,23 @@ type permissions struct {
 
 var infoPlistName = regexp.MustCompile(`^Payload/[^/]+\.app/Info\.plist$`)
 
+func githubRepository() string {
+	if repository := os.Getenv("GITHUB_REPOSITORY"); repository != "" {
+		return repository
+	}
+	return defaultRepository
+}
+
 func writeMetadata() {
 	info := readInfoPlist()
+	packages := make([]debMetadata, 0, len(debTargets))
+	for _, target := range debTargets {
+		packages = append(packages, inspectDeb(filepath.Join("build", target.assetName)))
+	}
 	content, err := json.Marshal(metadata{
-		Version: info["CFBundleShortVersionString"].(string),
-		Build:   json.Number(info["CFBundleVersion"].(string)),
+		Version:  info["CFBundleShortVersionString"].(string),
+		Build:    json.Number(info["CFBundleVersion"].(string)),
+		Packages: packages,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -88,34 +116,22 @@ func buildAltStoreSource(arguments []string) {
 	flags := flag.NewFlagSet("altstore", flag.ExitOnError)
 	tag := flags.String("tag", "nightly", "release tag")
 	flags.Parse(arguments)
-	repository := os.Getenv("GITHUB_REPOSITORY")
-	if repository == "" {
-		repository = "swipt-automation/Swipterm"
-	}
+	repository := githubRepository()
 	websiteURL := "https://github.com/" + repository
 	releaseURL := websiteURL + "/releases/download/" + *tag + "/"
+	sourceBaseURL := releaseURL
 	info := readInfoPlist()
+	shortVersion := info["CFBundleShortVersionString"].(string)
+	buildVersion := info["CFBundleVersion"].(string)
+	bundleIdentifier := info["CFBundleIdentifier"].(string)
 	name := "Swipterm Nightly"
-	identifier := info["CFBundleIdentifier"].(string)
-	sourceURL := releaseURL + "altstore.json"
+	identifierSuffix := ""
+	trollAppsAbsoluteVersion := shortVersion + " (" + buildVersion + ")"
 	if *tag != "nightly" {
 		name = "Swipterm"
-		identifier += ".stable"
-		sourceURL = websiteURL + "/releases/latest/download/altstore.json"
-	}
-	content, err := os.ReadFile(ipaPath)
-	if err != nil {
-		log.Fatal(err)
-	}
-	hash := sha256.Sum256(content)
-	entitlementsContent, err := os.ReadFile(entitlementsPath)
-	if err != nil {
-		log.Fatal(err)
-	}
-	var entitlements map[string]any
-	_, err = plist.Unmarshal(entitlementsContent, &entitlements)
-	if err != nil {
-		log.Fatal(err)
+		identifierSuffix = ".stable"
+		sourceBaseURL = websiteURL + "/releases/latest/download/"
+		trollAppsAbsoluteVersion = shortVersion
 	}
 	privacy := make(map[string]string)
 	for key, value := range info {
@@ -124,46 +140,85 @@ func buildAltStoreSource(arguments []string) {
 			privacy[key] = description
 		}
 	}
-	appSource := source{
-		Name:       name,
-		Identifier: identifier,
-		SourceURL:  sourceURL,
-		IconURL:    releaseURL + "icon.png",
-		Website:    websiteURL,
-		Apps: []app{{
-			Name:                 info["CFBundleDisplayName"].(string),
-			BundleIdentifier:     info["CFBundleIdentifier"].(string),
-			DeveloperName:        "nekohasekai",
-			LocalizedDescription: "A Linux environment and Ghostty-based terminal for iOS.",
-			IconURL:              releaseURL + "icon.png",
-			Category:             "developer",
-			Versions: []appVersion{{
-				Version:      info["CFBundleShortVersionString"].(string),
-				BuildVersion: info["CFBundleVersion"].(string),
-				Date:         time.Now().UTC().Format(time.RFC3339),
-				DownloadURL:  releaseURL + filepath.Base(ipaPath),
-				Size:         int64(len(content)),
-				SHA256:       hex.EncodeToString(hash[:]),
-				MinOSVersion: info["MinimumOSVersion"].(string),
+	publishedAt := time.Now().UTC().Format(time.RFC3339)
+	if err := os.MkdirAll(altStorePath, 0o755); err != nil {
+		log.Fatal(err)
+	}
+	specs := []struct {
+		fileName         string
+		identifier       string
+		packagePath      string
+		entitlementsPath string
+		version          string
+		absoluteVersion  string
+	}{
+		{
+			fileName:         "altstore.json",
+			identifier:       bundleIdentifier + identifierSuffix,
+			packagePath:      ipaPath,
+			entitlementsPath: entitlementsPath,
+			version:          shortVersion,
+		},
+		{
+			fileName:         "trollapps.json",
+			identifier:       bundleIdentifier + ".trollapps" + identifierSuffix,
+			packagePath:      tipaPath,
+			entitlementsPath: jailbreakEntitlements,
+			version:          shortVersion + "." + buildVersion,
+			absoluteVersion:  trollAppsAbsoluteVersion,
+		},
+	}
+	for _, spec := range specs {
+		content, err := os.ReadFile(spec.packagePath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		hash := sha256.Sum256(content)
+		entitlementsContent, err := os.ReadFile(spec.entitlementsPath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		var entitlements map[string]any
+		if _, err := plist.Unmarshal(entitlementsContent, &entitlements); err != nil {
+			log.Fatal(err)
+		}
+		appSource := source{
+			Name:       name,
+			Identifier: spec.identifier,
+			SourceURL:  sourceBaseURL + spec.fileName,
+			IconURL:    releaseURL + "icon.png",
+			Website:    websiteURL,
+			Apps: []app{{
+				Name:                 info["CFBundleDisplayName"].(string),
+				BundleIdentifier:     bundleIdentifier,
+				DeveloperName:        "nekohasekai",
+				LocalizedDescription: packageDescription,
+				IconURL:              releaseURL + "icon.png",
+				Category:             "developer",
+				Versions: []appVersion{{
+					Version:         spec.version,
+					AbsoluteVersion: spec.absoluteVersion,
+					BuildVersion:    buildVersion,
+					Date:            publishedAt,
+					DownloadURL:     releaseURL + filepath.Base(spec.packagePath),
+					Size:            int64(len(content)),
+					SHA256:          hex.EncodeToString(hash[:]),
+					MinOSVersion:    info["MinimumOSVersion"].(string),
+				}},
+				AppPermissions: permissions{
+					Entitlements: slices.Sorted(maps.Keys(entitlements)),
+					Privacy:      privacy,
+				},
 			}},
-			AppPermissions: permissions{
-				Entitlements: slices.Sorted(maps.Keys(entitlements)),
-				Privacy:      privacy,
-			},
-		}},
-		News: []any{},
-	}
-	output, err := json.MarshalIndent(appSource, "", "  ")
-	if err != nil {
-		log.Fatal(err)
-	}
-	err = os.MkdirAll(altStorePath, 0o755)
-	if err != nil {
-		log.Fatal(err)
-	}
-	err = os.WriteFile(filepath.Join(altStorePath, "altstore.json"), append(output, '\n'), 0o644)
-	if err != nil {
-		log.Fatal(err)
+			News: []any{},
+		}
+		output, err := json.MarshalIndent(appSource, "", "  ")
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(altStorePath, spec.fileName), append(output, '\n'), 0o644); err != nil {
+			log.Fatal(err)
+		}
 	}
 }
 

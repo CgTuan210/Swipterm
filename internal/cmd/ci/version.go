@@ -30,13 +30,19 @@ var transientStatusCodes = []int{
 }
 
 var appPaths = []string{
-	".", ":!.github/workflows", ":!.github/*.sh", ":!*.md", ":!assets/readme", ":!LICENSE", ":!.gitignore", ":!internal/cmd/ci/appstore.go", ":!internal/cmd/ci/version.go",
+	".", ":!.github/workflows", ":!.github/*.sh", ":!*.md", ":!assets/readme", ":!LICENSE", ":!.gitignore", ":!internal/cmd/ci/appstore.go", ":!internal/cmd/ci/apt.go", ":!internal/cmd/ci/version.go",
 }
 
 type release struct {
-	TagName    string `json:"tag_name"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
+	TagName    string         `json:"tag_name"`
+	Draft      bool           `json:"draft"`
+	Prerelease bool           `json:"prerelease"`
+	Assets     []releaseAsset `json:"assets"`
+}
+
+type releaseAsset struct {
+	Name               string `json:"name"`
+	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
 func calculateVersion(ctx context.Context) {
@@ -136,7 +142,9 @@ func listReleases(repository string) []release {
 			log.Fatal(err)
 		}
 		request.Header.Set("Accept", "application/vnd.github+json")
-		request.Header.Set("Authorization", "Bearer "+os.Getenv("GH_TOKEN"))
+		if token := os.Getenv("GH_TOKEN"); token != "" {
+			request.Header.Set("Authorization", "Bearer "+token)
+		}
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			log.Fatal(err)

@@ -25,14 +25,10 @@ export_ios:
 	xcodebuild -exportArchive -archivePath build/Swipterm-iOS.xcarchive -exportOptionsPlist Swipterm/Export.plist -exportPath build/Swipterm-iOS
 
 archive_ios_ipa:
-	rm -rf build/Swipterm-Sideload.xcarchive build/Payload build/Swipterm.ipa
+	rm -rf build/Swipterm-Sideload.xcarchive
 	xcodebuild archive -skipMacroValidation -derivedDataPath build/DerivedData $(XCODEBUILD_FLAGS) -scheme Swipterm -configuration Release -destination 'generic/platform=iOS' -archivePath build/Swipterm-Sideload.xcarchive \
 		CODE_SIGNING_ALLOWED=NO SWIPTERM_BUILD_CONDITION=SIDELOAD | xcbeautify
-	mkdir build/Payload
-	cp -R build/Swipterm-Sideload.xcarchive/Products/Applications/Swipterm.app build/Payload/
-	codesign --force --sign - --entitlements Swipterm/Swipterm.entitlements build/Payload/Swipterm.app
-	cd build && zip -qry Swipterm.ipa Payload
-	rm -rf build/Payload
+	go run ./internal/cmd/ci package
 
 altstore_icon:
 	rm -rf build/altstore

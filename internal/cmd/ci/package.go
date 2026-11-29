@@ -1,0 +1,695 @@
+package main
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"crypto/md5"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"maps"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"howett.net/plist"
+)
+
+const (
+	archiveAppPath    = "build/Swipterm-Sideload.xcarchive/Products/Applications/Swipterm.app"
+	packageMaintainer = "nekohasekai <i@sekai.icu>"
+	arMagic           = "!<arch>\n"
+	arHeaderSize      = 60
+)
+
+type debTarget struct {
+	architecture  string
+	installPrefix string
+	assetName     string
+}
+
+var debTargets = []debTarget{
+	{
+		architecture:  "iphoneos-arm64",
+		installPrefix: "/var/jb",
+		assetName:     "Swipterm-iphoneos-arm64.deb",
+	},
+	{
+		architecture:  "iphoneos-arm64e",
+		installPrefix: "",
+		assetName:     "Swipterm-iphoneos-arm64e.deb",
+	},
+}
+
+func packageArtifacts() {
+	plistBytes, err := os.ReadFile(filepath.Join(archiveAppPath, "Info.plist"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	var info map[string]any
+	if _, err := plist.Unmarshal(plistBytes, &info); err != nil {
+		log.Fatal(err)
+	}
+	shortVersion := info["CFBundleShortVersionString"].(string)
+	buildVersion := info["CFBundleVersion"].(string)
+	debVersion := shortVersion + "~nightly." + buildVersion
+
+	if err := os.MkdirAll("build", 0o755); err != nil {
+		log.Fatal(err)
+	}
+	stagingDir, err := os.MkdirTemp("", "swipterm-package-*")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer os.RemoveAll(stagingDir)
+
+	sideloadApp := filepath.Join(stagingDir, "sideload", "Swipterm.app")
+	if err := copyAppBundle(archiveAppPath, sideloadApp); err != nil {
+		log.Fatal(err)
+	}
+	if err := codesignAppBundle(sideloadApp, entitlementsPath); err != nil {
+		log.Fatal(err)
+	}
+	if err := writeAppZip(sideloadApp, ipaPath); err != nil {
+		log.Fatal(err)
+	}
+
+	jailbreakApp := filepath.Join(stagingDir, "jailbreak", "Swipterm.app")
+	if err := copyAppBundle(archiveAppPath, jailbreakApp); err != nil {
+		log.Fatal(err)
+	}
+	if err := codesignAppBundle(jailbreakApp, jailbreakEntitlements); err != nil {
+		log.Fatal(err)
+	}
+
+	repository := githubRepository()
+	for _, target := range debTargets {
+		if err := writeDeb(jailbreakApp, info, debVersion, repository, target, filepath.Join("build", target.assetName)); err != nil {
+			log.Fatal(err)
+		}
+	}
+
+	// TrollApps compares only CFBundleShortVersionString against version and ignores CFBundleVersion
+	// (TrollApps RepoManager.swift:349-360, Apps.swift:47-50).
+	tipaInfo := maps.Clone(info)
+	tipaInfo["CFBundleShortVersionString"] = shortVersion + "." + buildVersion
+	tipaPlist, err := plist.Marshal(tipaInfo, plist.BinaryFormat)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(jailbreakApp, "Info.plist"), tipaPlist, 0o644); err != nil {
+		log.Fatal(err)
+	}
+	if err := codesign("--force", "--sign", "-", "--timestamp=none", "--entitlements", jailbreakEntitlements, jailbreakApp); err != nil {
+		log.Fatal(err)
+	}
+	if err := writeAppZip(jailbreakApp, tipaPath); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func restampDebs() {
+	version := readInfoPlist()["CFBundleShortVersionString"].(string)
+	for _, target := range debTargets {
+		if err := restampDebVersion(filepath.Join("build", target.assetName), version); err != nil {
+			log.Fatal(err)
+		}
+	}
+}
+
+func copyAppBundle(sourceDir, destinationDir string) error {
+	return filepath.WalkDir(sourceDir, func(currentPath string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(sourceDir, currentPath)
+		if err != nil {
+			return err
+		}
+		if rel == "_CodeSignature" {
+			return filepath.SkipDir
+		}
+		if rel == "embedded.mobileprovision" {
+			return nil
+		}
+		targetPath := filepath.Join(destinationDir, rel)
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		mode := info.Mode()
+		switch {
+		case mode.IsDir():
+			return os.MkdirAll(targetPath, mode.Perm()|0o700)
+		case mode&fs.ModeSymlink != 0:
+			linkTarget, err := os.Readlink(currentPath)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(linkTarget, targetPath)
+		default:
+			data, err := os.ReadFile(currentPath)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(targetPath, data, mode.Perm())
+		}
+	})
+}
+
+func codesignAppBundle(appDir, entitlementsFile string) error {
+	// Embedded Swift compatibility dylibs carry Apple's signature, which jailbroken iOS rejects outside system paths.
+	frameworksDir := filepath.Join(appDir, "Frameworks")
+	if entries, err := os.ReadDir(frameworksDir); err == nil {
+		for _, entry := range entries {
+			name := entry.Name()
+			if !strings.HasSuffix(name, ".dylib") && !strings.HasSuffix(name, ".framework") {
+				continue
+			}
+			if err := codesign("--force", "--sign", "-", "--timestamp=none", filepath.Join(frameworksDir, name)); err != nil {
+				return err
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return codesign("--force", "--sign", "-", "--timestamp=none", "--entitlements", entitlementsFile, appDir)
+}
+
+func codesign(args ...string) error {
+	command := exec.Command("/usr/bin/codesign", args...)
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	return command.Run()
+}
+
+func writeAppZip(appDir, outputPath string) error {
+	file, err := os.OpenFile(outputPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+
+	archive := zip.NewWriter(file)
+	dirHeader := &zip.FileHeader{Name: "Payload/", Method: zip.Store}
+	dirHeader.SetMode(fs.ModeDir | 0o755)
+	if _, err := archive.CreateHeader(dirHeader); err != nil {
+		return err
+	}
+
+	err = filepath.WalkDir(appDir, func(currentPath string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(appDir, currentPath)
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		archivePath := "Payload/Swipterm.app"
+		if rel != "." {
+			archivePath += "/" + filepath.ToSlash(rel)
+		}
+		header, err := zip.FileInfoHeader(info)
+		if err != nil {
+			return err
+		}
+		header.Name = archivePath
+		header.SetMode(info.Mode())
+
+		mode := info.Mode()
+		switch {
+		case mode.IsDir():
+			header.Name += "/"
+			header.Method = zip.Store
+			_, err = archive.CreateHeader(header)
+			return err
+		case mode&fs.ModeSymlink != 0:
+			header.Method = zip.Store
+			writer, err := archive.CreateHeader(header)
+			if err != nil {
+				return err
+			}
+			linkTarget, err := os.Readlink(currentPath)
+			if err != nil {
+				return err
+			}
+			_, err = io.WriteString(writer, linkTarget)
+			return err
+		default:
+			header.Method = zip.Deflate
+			writer, err := archive.CreateHeader(header)
+			if err != nil {
+				return err
+			}
+			source, err := os.Open(currentPath)
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(writer, source)
+			closeErr := source.Close()
+			return errors.Join(copyErr, closeErr)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	if err := archive.Close(); err != nil {
+		return err
+	}
+	return file.Close()
+}
+
+func writeDeb(appDir string, info map[string]any, debVersion, repository string, target debTarget, outputPath string) error {
+	now := time.Now().UTC().Truncate(time.Second)
+
+	var dataBuf bytes.Buffer
+	installedBytes, err := writeDebDataTarGz(&dataBuf, appDir, target.installPrefix, now)
+	if err != nil {
+		return err
+	}
+
+	appPath := target.installPrefix + "/Applications/Swipterm.app"
+	uicachePath := target.installPrefix + "/usr/bin/uicache"
+	control := fmt.Sprintf(
+		"Package: %s\nName: %s\nVersion: %s\nArchitecture: %s\nMaintainer: %s\nAuthor: %s\nSection: Terminal Support\nPriority: optional\nDepends: firmware (>= %s)\nInstalled-Size: %d\nHomepage: https://github.com/%s\nDescription: %s\n Boots unmodified ARM64 Linux kernels with a custom ARM64 emulator and\n native Ghostty terminal on iOS.\n",
+		strings.ToLower(info["CFBundleIdentifier"].(string)),
+		info["CFBundleDisplayName"].(string),
+		debVersion,
+		target.architecture,
+		packageMaintainer,
+		packageMaintainer,
+		info["MinimumOSVersion"].(string),
+		(installedBytes+1023)/1024,
+		repository,
+		packageDescription,
+	)
+	postinst := fmt.Sprintf("#!/bin/sh\nif [ \"${1:-}\" = configure ]; then\n    if command -v uicache >/dev/null 2>&1; then\n        uicache -p %s\n    elif [ -x %s ]; then\n        %s -p %s\n    fi\nfi\nexit 0\n", appPath, uicachePath, uicachePath, appPath)
+	prerm := fmt.Sprintf("#!/bin/sh\nif [ \"${1:-}\" = remove ] || [ \"${1:-}\" = deconfigure ]; then\n    if command -v uicache >/dev/null 2>&1; then\n        uicache -u %s\n    elif [ -x %s ]; then\n        %s -u %s\n    fi\nfi\nexit 0\n", appPath, uicachePath, uicachePath, appPath)
+
+	var controlBuf bytes.Buffer
+	if err := writeDebControlTarGz(&controlBuf, control, postinst, prerm, now); err != nil {
+		return err
+	}
+
+	var debBuf bytes.Buffer
+	debBuf.WriteString(arMagic)
+	writeArMember(&debBuf, "debian-binary", now, []byte("2.0\n"))
+	writeArMember(&debBuf, "control.tar.gz", now, controlBuf.Bytes())
+	writeArMember(&debBuf, "data.tar.gz", now, dataBuf.Bytes())
+	return os.WriteFile(outputPath, debBuf.Bytes(), 0o644)
+}
+
+func writeDebDataTarGz(output io.Writer, appDir, installPrefix string, modTime time.Time) (int64, error) {
+	gzipWriter, err := gzip.NewWriterLevel(output, gzip.BestCompression)
+	if err != nil {
+		return 0, err
+	}
+	tarWriter := tar.NewWriter(gzipWriter)
+
+	ancestors := []string{"./"}
+	prefixTrimmed := strings.Trim(installPrefix, "/")
+	if prefixTrimmed != "" {
+		current := "."
+		for _, segment := range strings.Split(prefixTrimmed, "/") {
+			current += "/" + segment
+			ancestors = append(ancestors, current+"/")
+		}
+	}
+	appsPrefix := "./Applications"
+	if prefixTrimmed != "" {
+		appsPrefix = "./" + prefixTrimmed + "/Applications"
+	}
+	ancestors = append(ancestors, appsPrefix+"/")
+
+	for _, dirPath := range ancestors {
+		if err := tarWriter.WriteHeader(&tar.Header{
+			Typeflag: tar.TypeDir,
+			Name:     dirPath,
+			Mode:     0o755,
+			Uname:    "root",
+			Gname:    "wheel",
+			ModTime:  modTime,
+			Format:   tar.FormatGNU,
+		}); err != nil {
+			return 0, err
+		}
+	}
+
+	var installedBytes int64
+	appTarBase := appsPrefix + "/Swipterm.app"
+	err = filepath.WalkDir(appDir, func(currentPath string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(appDir, currentPath)
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		tarPath := appTarBase
+		if rel != "." {
+			tarPath += "/" + filepath.ToSlash(rel)
+		}
+		mode := info.Mode()
+		perm := mode.Perm()
+		switch {
+		case mode.IsDir():
+			perm |= 0o755
+		case mode&fs.ModeSymlink == 0:
+			perm |= 0o444
+			if perm&0o100 != 0 {
+				perm |= 0o111
+			}
+		}
+		header := &tar.Header{
+			Name:    tarPath,
+			Mode:    int64(perm),
+			Uname:   "root",
+			Gname:   "wheel",
+			ModTime: modTime,
+			Format:  tar.FormatGNU,
+		}
+		switch {
+		case mode.IsDir():
+			header.Typeflag = tar.TypeDir
+			header.Name += "/"
+			return tarWriter.WriteHeader(header)
+		case mode&fs.ModeSymlink != 0:
+			linkTarget, err := os.Readlink(currentPath)
+			if err != nil {
+				return err
+			}
+			header.Typeflag = tar.TypeSymlink
+			header.Linkname = linkTarget
+			return tarWriter.WriteHeader(header)
+		default:
+			header.Typeflag = tar.TypeReg
+			header.Size = info.Size()
+			installedBytes += info.Size()
+			if err := tarWriter.WriteHeader(header); err != nil {
+				return err
+			}
+			source, err := os.Open(currentPath)
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(tarWriter, source)
+			closeErr := source.Close()
+			return errors.Join(copyErr, closeErr)
+		}
+	})
+	if err != nil {
+		return 0, err
+	}
+	if err := tarWriter.Close(); err != nil {
+		return 0, err
+	}
+	return installedBytes, gzipWriter.Close()
+}
+
+func writeDebControlTarGz(output io.Writer, control, postinst, prerm string, modTime time.Time) error {
+	gzipWriter, err := gzip.NewWriterLevel(output, gzip.BestCompression)
+	if err != nil {
+		return err
+	}
+	tarWriter := tar.NewWriter(gzipWriter)
+
+	if err := tarWriter.WriteHeader(&tar.Header{
+		Typeflag: tar.TypeDir,
+		Name:     "./",
+		Mode:     0o755,
+		Uname:    "root",
+		Gname:    "wheel",
+		ModTime:  modTime,
+		Format:   tar.FormatGNU,
+	}); err != nil {
+		return err
+	}
+
+	for _, entry := range []struct {
+		name    string
+		mode    int64
+		content string
+	}{
+		{name: "./control", mode: 0o644, content: control},
+		{name: "./postinst", mode: 0o755, content: postinst},
+		{name: "./prerm", mode: 0o755, content: prerm},
+	} {
+		if err := tarWriter.WriteHeader(&tar.Header{
+			Typeflag: tar.TypeReg,
+			Name:     entry.name,
+			Mode:     entry.mode,
+			Size:     int64(len(entry.content)),
+			Uname:    "root",
+			Gname:    "wheel",
+			ModTime:  modTime,
+			Format:   tar.FormatGNU,
+		}); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(tarWriter, entry.content); err != nil {
+			return err
+		}
+	}
+	if err := tarWriter.Close(); err != nil {
+		return err
+	}
+	return gzipWriter.Close()
+}
+
+func writeArMember(output *bytes.Buffer, name string, modTime time.Time, body []byte) {
+	fmt.Fprintf(output, "%-16s%-12d%-6d%-6d%-8s%-10d`\n", name, modTime.Unix(), 0, 0, "100644", len(body))
+	output.Write(body)
+	if len(body)%2 != 0 {
+		output.WriteByte('\n')
+	}
+}
+
+type arMember struct {
+	name    string
+	modTime time.Time
+	body    []byte
+}
+
+func parseArMembers(data []byte) ([]arMember, error) {
+	if !bytes.HasPrefix(data, []byte(arMagic)) {
+		return nil, errors.New("invalid ar archive")
+	}
+	offset := len(arMagic)
+	var members []arMember
+	for offset < len(data) {
+		if offset+arHeaderSize > len(data) {
+			return nil, io.ErrUnexpectedEOF
+		}
+		raw := data[offset : offset+arHeaderSize]
+		if raw[58] != '`' || raw[59] != '\n' {
+			return nil, errors.New("invalid ar header")
+		}
+		name := strings.TrimRight(strings.TrimRight(string(raw[0:16]), " "), "/")
+		mtimeUnix, err := strconv.ParseInt(strings.TrimSpace(string(raw[16:28])), 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		size, err := strconv.ParseInt(strings.TrimSpace(string(raw[48:58])), 10, 64)
+		if err != nil {
+			return nil, err
+		}
+		offset += arHeaderSize
+		end := offset + int(size)
+		if end > len(data) {
+			return nil, io.ErrUnexpectedEOF
+		}
+		members = append(members, arMember{
+			name:    name,
+			modTime: time.Unix(mtimeUnix, 0).UTC(),
+			body:    data[offset:end],
+		})
+		offset = end
+		if size%2 != 0 {
+			offset++
+		}
+	}
+	return members, nil
+}
+
+func inspectDeb(debPath string) debMetadata {
+	data, err := os.ReadFile(debPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	members, err := parseArMembers(data)
+	if err != nil {
+		log.Fatal(err)
+	}
+	var control string
+	for _, member := range members {
+		if member.name == "control.tar.gz" {
+			gzReader, err := gzip.NewReader(bytes.NewReader(member.body))
+			if err != nil {
+				log.Fatal(err)
+			}
+			tarReader := tar.NewReader(gzReader)
+			for {
+				header, err := tarReader.Next()
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				if err != nil {
+					log.Fatal(err)
+				}
+				if path.Clean(header.Name) == "control" {
+					rawControl, err := io.ReadAll(tarReader)
+					if err != nil {
+						log.Fatal(err)
+					}
+					control = strings.TrimSpace(string(rawControl))
+					break
+				}
+			}
+			gzReader.Close()
+			break
+		}
+	}
+	if control == "" {
+		log.Fatal("missing control in ", debPath)
+	}
+	md5Sum := md5.Sum(data)
+	sha1Sum := sha1.Sum(data)
+	sha256Sum := sha256.Sum256(data)
+	sha512Sum := sha512.Sum512(data)
+	return debMetadata{
+		Asset:   filepath.Base(debPath),
+		Control: control,
+		Size:    int64(len(data)),
+		MD5:     hex.EncodeToString(md5Sum[:]),
+		SHA1:    hex.EncodeToString(sha1Sum[:]),
+		SHA256:  hex.EncodeToString(sha256Sum[:]),
+		SHA512:  hex.EncodeToString(sha512Sum[:]),
+	}
+}
+
+func restampDebVersion(debPath, newVersion string) error {
+	data, err := os.ReadFile(debPath)
+	if err != nil {
+		return err
+	}
+	members, err := parseArMembers(data)
+	if err != nil {
+		return err
+	}
+	var out bytes.Buffer
+	out.WriteString(arMagic)
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, member := range members {
+		if member.name != "control.tar.gz" {
+			writeArMember(&out, member.name, member.modTime, member.body)
+			continue
+		}
+		updated, err := rewriteControlTarGzVersion(member.body, newVersion)
+		if err != nil {
+			return err
+		}
+		writeArMember(&out, member.name, now, updated)
+	}
+	return os.WriteFile(debPath, out.Bytes(), 0o644)
+}
+
+func rewriteControlTarGzVersion(controlTarGz []byte, newVersion string) ([]byte, error) {
+	gzReader, err := gzip.NewReader(bytes.NewReader(controlTarGz))
+	if err != nil {
+		return nil, err
+	}
+	defer gzReader.Close()
+
+	var output bytes.Buffer
+	gzWriter, err := gzip.NewWriterLevel(&output, gzip.BestCompression)
+	if err != nil {
+		return nil, err
+	}
+	tarWriter := tar.NewWriter(gzWriter)
+	tarReader := tar.NewReader(gzReader)
+
+	for {
+		header, err := tarReader.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		newHeader := *header
+		newHeader.Format = tar.FormatGNU
+		if path.Clean(header.Name) == "control" {
+			rawControl, err := io.ReadAll(tarReader)
+			if err != nil {
+				return nil, err
+			}
+			updated := setControlField(string(rawControl), "Version", newVersion)
+			newHeader.Size = int64(len(updated))
+			if err := tarWriter.WriteHeader(&newHeader); err != nil {
+				return nil, err
+			}
+			if _, err := io.WriteString(tarWriter, updated); err != nil {
+				return nil, err
+			}
+		} else {
+			if err := tarWriter.WriteHeader(&newHeader); err != nil {
+				return nil, err
+			}
+			if header.Typeflag == tar.TypeReg {
+				if _, err := io.Copy(tarWriter, tarReader); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	if err := tarWriter.Close(); err != nil {
+		return nil, err
+	}
+	if err := gzWriter.Close(); err != nil {
+		return nil, err
+	}
+	return output.Bytes(), nil
+}
+
+func setControlField(control, key, value string) string {
+	prefix := key + ":"
+	lines := strings.Split(strings.TrimRight(control, "\n"), "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, prefix) {
+			lines[i] = key + ": " + value
+			return strings.Join(lines, "\n") + "\n"
+		}
+	}
+	lines = append(lines, key+": "+value)
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func controlField(control, key string) string {
+	prefix := key + ":"
+	for _, line := range strings.Split(control, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			return strings.TrimSpace(line[len(prefix):])
+		}
+	}
+	return ""
+}
