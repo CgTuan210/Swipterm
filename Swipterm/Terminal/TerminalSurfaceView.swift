@@ -86,12 +86,6 @@ struct TerminalSurfaceView: View {
     }
 
     final class SurfaceView: UITerminalView {
-        struct OutputActivitySnapshot: Sendable {
-            let wasQuietBeforeInput: Bool
-            let outputCountBeforeInput: UInt64
-            let currentOutputCount: UInt64
-        }
-
         private static let accessoryPasteActionID = UIAction.Identifier("swipterm.accessory.paste")
         private static let accessoryArrowDownActionID = UIAction.Identifier("swipterm.accessory.arrowDown")
         private static let accessoryPreKeyActionID = UIAction.Identifier("swipterm.accessory.preKey")
@@ -117,16 +111,13 @@ struct TerminalSurfaceView: View {
             (TerminalInputAccessoryItem.arrowRight.title, TerminalKey.arrowRight),
         ].compactMap { title, key in title.map { ($0, key) } })
 
-        var inMemorySession: InMemoryTerminalSession?
         var pasteStaging: HostPasteStaging!
-        var readOutputActivity: (() -> OutputActivitySnapshot)?
         var onPasteFailure: ((any Error) -> Void)?
 
         private var interceptedPresses: Set<UIPress> = []
         private var wantsFocus = false
         private var needsFocusSync = false
         private var lastDirectTapPoint: CGPoint?
-        private var pendingKeyboardToggleTask: Task<Void, Never>?
         private var accessoryArrowRepeatTask: Task<Void, Never>?
         private var accessoryArrowDidRepeat = false
         private var floatingCursorAnchor: CGPoint?
@@ -164,10 +155,6 @@ struct TerminalSurfaceView: View {
         func syncFocus(isActive: Bool) {
             let changed = wantsFocus != isActive
             wantsFocus = isActive
-            if !isActive {
-                pendingKeyboardToggleTask?.cancel()
-                pendingKeyboardToggleTask = nil
-            }
             guard changed else { return }
             needsFocusSync = true
             guard window != nil else { return }
@@ -226,8 +213,6 @@ struct TerminalSurfaceView: View {
         }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-            pendingKeyboardToggleTask?.cancel()
-            pendingKeyboardToggleTask = nil
             if touches.contains(where: { $0.type == .indirectPointer }) {
                 forgetTypedText()
             }
@@ -243,148 +228,59 @@ struct TerminalSurfaceView: View {
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-            if (event?.touches(for: self) ?? touches).count == 1,
+            if lastDirectTapPoint != nil,
+               (event?.touches(for: self) ?? touches).count == 1,
                let touch = touches.first,
                touch.type == .direct
             {
                 lastDirectTapPoint = touch.location(in: self)
+            } else {
+                lastDirectTapPoint = nil
             }
             super.touchesEnded(touches, with: event)
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            lastDirectTapPoint = nil
+            super.touchesCancelled(touches, with: event)
         }
 
         override func toggleSoftwareKeyboard() {
             guard wantsFocus else { return }
             forgetTypedText()
-            guard isMouseCaptured else {
-                super.toggleSoftwareKeyboard()
-                return
-            }
-            guard let tapPoint = lastDirectTapPoint else { return }
+            let tapPoint = lastDirectTapPoint
             lastDirectTapPoint = nil
             let isKeyboardVisible = isFirstResponder && SoftwareKeyboardTracker.shared.isOnScreen
-            let caretBefore = caretRect(for: beginningOfDocument)
-            if isPointNearCaretRow(tapPoint, caret: caretBefore, rowPadding: 1) {
-                if !isKeyboardVisible, !isFirstResponder {
+            if isMouseCaptured, let tapPoint {
+                let caret = super.caretRect(for: super.beginningOfDocument)
+                let isOnCaretRow: Bool = if caret.height > 0,
+                                            let tapCell = viewportCell(at: tapPoint),
+                                            let caretCell = viewportCell(at: CGPoint(x: caret.midX, y: caret.midY))
+                {
+                    tapCell.row == caretCell.row
+                } else {
+                    caret.height > 0 && tapPoint.y >= caret.minY && tapPoint.y <= caret.maxY
+                }
+                if isOnCaretRow {
+                    if !isKeyboardVisible {
+                        setSoftwareKeyboardVisible(true)
+                    }
+                    return
+                }
+            }
+            setSoftwareKeyboardVisible(!isKeyboardVisible)
+        }
+
+        private func setSoftwareKeyboardVisible(_ visible: Bool) {
+            if visible {
+                if !isFirstResponder {
+                    _ = becomeFirstResponder()
+                } else if !SoftwareKeyboardTracker.shared.isOnScreen, GCKeyboard.coalesced == nil {
+                    _ = resignFirstResponder()
                     _ = becomeFirstResponder()
                 }
-                return
-            }
-            let initialActivity = readOutputActivity?()
-            let wasQuiet = initialActivity?.wasQuietBeforeInput == true
-            let blankSliceBefore = wasQuiet ? nil : blankViewportContext(at: tapPoint)
-            guard wasQuiet || blankSliceBefore != nil || !isKeyboardVisible else { return }
-            pendingKeyboardToggleTask?.cancel()
-            pendingKeyboardToggleTask = Task { [weak self] in
-                try? await Task.sleep(seconds: 0.08)
-                guard !Task.isCancelled,
-                      let self,
-                      wantsFocus,
-                      window != nil,
-                      isMouseCaptured
-                else { return }
-                let reactedEarly = wasQuiet
-                    && initialActivity != nil
-                    && readOutputActivity?().currentOutputCount != initialActivity?.outputCountBeforeInput
-                if !reactedEarly {
-                    try? await Task.sleep(seconds: 0.22)
-                    guard !Task.isCancelled,
-                          wantsFocus,
-                          window != nil,
-                          isMouseCaptured
-                    else { return }
-                    if wasQuiet,
-                       let initialActivity,
-                       readOutputActivity?().currentOutputCount == initialActivity.outputCountBeforeInput
-                    {
-                        toggleSoftwareKeyboardState()
-                        return
-                    }
-                    if let blankSliceBefore,
-                       blankViewportContext(at: tapPoint) == blankSliceBefore
-                    {
-                        toggleSoftwareKeyboardState()
-                        return
-                    }
-                }
-                guard !(isFirstResponder && SoftwareKeyboardTracker.shared.isOnScreen) else { return }
-                let caretAfter = caretRect(for: beginningOfDocument)
-                let caretMoved = abs(caretAfter.minX - caretBefore.minX) > 1
-                    || abs(caretAfter.minY - caretBefore.minY) > 1
-                if caretMoved, isPointNearCaretRow(tapPoint, caret: caretAfter, rowPadding: 0.5) {
-                    if !isFirstResponder {
-                        _ = becomeFirstResponder()
-                    }
-                }
-            }
-        }
-
-        private func toggleSoftwareKeyboardState() {
-            if isFirstResponder, SoftwareKeyboardTracker.shared.isOnScreen {
+            } else if isFirstResponder {
                 _ = resignFirstResponder()
-            } else if !isFirstResponder {
-                _ = becomeFirstResponder()
-            } else {
-                super.toggleSoftwareKeyboard()
-            }
-        }
-
-        private func isPointNearCaretRow(_ point: CGPoint, caret: CGRect, rowPadding: CGFloat) -> Bool {
-            guard caret.height > 0 else { return false }
-            let margin = caret.height * rowPadding
-            return point.y >= caret.minY - margin && point.y <= caret.maxY + margin
-        }
-
-        private func blankViewportContext(at point: CGPoint) -> [String]? {
-            guard let cell = viewportCell(at: point),
-                  let viewportText = inMemorySession?.readViewportText()
-            else { return nil }
-            let lines = viewportText.split(separator: "\n", omittingEmptySubsequences: false)
-            guard cell.row >= 0, cell.row < lines.count else { return nil }
-            let line = lines[cell.row]
-            if !line.isEmpty {
-                let minCol = max(0, cell.column - 1)
-                let maxCol = cell.column + 1
-                var col = 0
-                for character in line {
-                    let width = Self.terminalColumnWidth(of: character)
-                    let nextCol = col + width
-                    if nextCol > minCol, col <= maxCol, !character.isWhitespace {
-                        return nil
-                    }
-                    col = nextCol
-                    if col > maxCol {
-                        break
-                    }
-                }
-            }
-            let lower = max(0, cell.row - 3)
-            let upper = min(lines.count - 1, cell.row + 3)
-            return lines[lower ... upper].map(String.init)
-        }
-
-        private static func terminalColumnWidth(of character: Character) -> Int {
-            if character.unicodeScalars.contains(where: { $0.value == 0xFE0F || $0.properties.isEmojiPresentation }) {
-                return 2
-            }
-            switch character.unicodeScalars.first!.value {
-            case 0x1100 ... 0x115F,
-                 0x2329 ... 0x232A,
-                 0x2E80 ... 0x303E,
-                 0x3040 ... 0x3247,
-                 0x3250 ... 0x4DBF,
-                 0x4E00 ... 0xA4C6,
-                 0xA960 ... 0xA97C,
-                 0xAC00 ... 0xD7A3,
-                 0xF900 ... 0xFAFF,
-                 0xFE10 ... 0xFE19,
-                 0xFE30 ... 0xFE6B,
-                 0xFF01 ... 0xFF60,
-                 0xFFE0 ... 0xFFE6,
-                 0x1F000 ... 0x1FAFF,
-                 0x20000 ... 0x3FFFD:
-                return 2
-            default:
-                return 1
             }
         }
 
@@ -1339,7 +1235,17 @@ private final class SoftwareKeyboardTracker {
     }
 
     @objc private func keyboardFrameDidChange(_ notification: Notification) {
-        let frame = notification.userInfo![UIResponder.keyboardFrameEndUserInfoKey] as! CGRect
+        if notification.name == UIResponder.keyboardWillHideNotification
+            || notification.name == UIResponder.keyboardDidHideNotification,
+           GCKeyboard.coalesced == nil
+        {
+            isOnScreen = false
+            return
+        }
+        guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else {
+            isOnScreen = false
+            return
+        }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let screenBounds = (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.screen.bounds else {
             isOnScreen = false

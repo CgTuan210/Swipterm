@@ -64,11 +64,7 @@ final class TerminalSession: Identifiable {
         search = TerminalSearch(terminal: state)
 
         let view = TerminalSurfaceView.SurfaceView(state: state, delegate: extras)
-        view.inMemorySession = session
         view.pasteStaging = services.pasteStaging
-        view.readOutputActivity = {
-            relay.outputActivitySnapshot()
-        }
         surfaceView = view
 
         extras.onDesktopNotification = { [weak self] title, body in
@@ -292,11 +288,7 @@ private final nonisolated class TerminalRelay: @unchecked Sendable {
     private var aborted = false
     private var drainingExit = false
     private var backlogWaiter: CheckedContinuation<Void, Never>?
-    private var outputCount: UInt64 = 0
     private var lastOutputUptime: TimeInterval = 0
-    private var lastInputUptime: TimeInterval = 0
-    private var outputCountAtInputBurst: UInt64 = 0
-    private var wasQuietAtInputBurst = true
     private var startupInput: Data?
     private var startupInputTimer: DispatchSourceTimer?
 
@@ -319,14 +311,8 @@ private final nonisolated class TerminalRelay: @unchecked Sendable {
     }
 
     func sendInput(_ data: Data) {
-        let now = ProcessInfo.processInfo.systemUptime
         let ready = lock.withLock {
-            if now - lastInputUptime > 0.02 {
-                wasQuietAtInputBurst = now - lastOutputUptime >= 0.2
-                outputCountAtInputBurst = outputCount
-            }
-            lastInputUptime = now
-            return currentTerminal != nil && !aborted
+            currentTerminal != nil && !aborted
         }
         if ready {
             inputContinuation.yield(data)
@@ -336,7 +322,6 @@ private final nonisolated class TerminalRelay: @unchecked Sendable {
     func recordOutput() {
         let now = ProcessInfo.processInfo.systemUptime
         lock.withLock {
-            outputCount &+= 1
             lastOutputUptime = now
             guard startupInput != nil, startupInputTimer == nil else { return }
             let timer = DispatchSource.makeTimerSource()
@@ -365,24 +350,6 @@ private final nonisolated class TerminalRelay: @unchecked Sendable {
         timer?.cancel()
         if let input {
             sendInput(input)
-        }
-    }
-
-    func outputActivitySnapshot() -> TerminalSurfaceView.SurfaceView.OutputActivitySnapshot {
-        let now = ProcessInfo.processInfo.systemUptime
-        return lock.withLock {
-            if now - lastInputUptime <= 0.05 {
-                return .init(
-                    wasQuietBeforeInput: wasQuietAtInputBurst,
-                    outputCountBeforeInput: outputCountAtInputBurst,
-                    currentOutputCount: outputCount
-                )
-            }
-            return .init(
-                wasQuietBeforeInput: now - lastOutputUptime >= 0.2,
-                outputCountBeforeInput: outputCount,
-                currentOutputCount: outputCount
-            )
         }
     }
 
