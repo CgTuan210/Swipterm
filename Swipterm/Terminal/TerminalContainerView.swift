@@ -201,6 +201,8 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
             rootView: TerminalSidebarView(
                 sessionManager: sessionManager,
                 cornerMetrics: cornerMetrics,
+                showsHideButton: { splitState.isSidebarOverlayVisible },
+                onHideSidebar: { coordinator.splitViewController?.hide(.primary) },
                 onSelectSession: { coordinator.hideSidebarIfOverlay() },
                 onOpenSettings: {
                     coordinator.hideSidebarIfOverlay()
@@ -215,7 +217,11 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
             .modifier(StoreScreenshotLocaleModifier(localization: screenshotLocalization))
             #endif
         )
-        primaryHosting.view.backgroundColor = .clear
+        if #available(iOS 26.0, *) {
+            primaryHosting.view.backgroundColor = .clear
+        } else {
+            primaryHosting.view.backgroundColor = .secondarySystemBackground
+        }
         if #available(iOS 16.4, *) {
             primaryHosting.safeAreaRegions = .container
         }
@@ -241,6 +247,9 @@ private struct TerminalSplitViewRepresentable: UIViewControllerRepresentable {
         coordinator.secondaryHosting = secondaryHosting
 
         splitViewController.setViewController(primaryHosting, for: .primary)
+        if #unavailable(iOS 26.0) {
+            primaryHosting.navigationController?.view.backgroundColor = .secondarySystemBackground
+        }
         if #available(iOS 17, *) {
             splitViewController.setViewController(secondaryHosting, for: .secondary)
             return splitViewController

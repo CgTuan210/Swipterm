@@ -311,15 +311,6 @@ extension View {
     }
 
     @ViewBuilder
-    func compactListSectionSpacingCompat() -> some View {
-        if #available(iOS 17, *) {
-            listSectionSpacing(.compact)
-        } else {
-            self
-        }
-    }
-
-    @ViewBuilder
     func scrollBounceBasedOnSizeCompat(axes: Axis.Set = .vertical) -> some View {
         if #available(iOS 16.4, *) {
             scrollBounceBehavior(.basedOnSize, axes: axes)

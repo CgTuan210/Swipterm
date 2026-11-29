@@ -13,6 +13,8 @@ struct TerminalSidebarView: View {
 
     let sessionManager: TerminalSessionManager
     let cornerMetrics: SidebarCornerMetrics
+    let showsHideButton: () -> Bool
+    let onHideSidebar: () -> Void
     let onSelectSession: () -> Void
     let onOpenSettings: () -> Void
     let onManageShortcuts: () -> Void
@@ -22,28 +24,70 @@ struct TerminalSidebarView: View {
 
     var body: some View {
         WithPerceptionTracking {
-            sessionList
+            let content = sessionList
                 .overlay {
                     bottomButtons
                 }
-                .navigationTitle(Text(verbatim: "Swipterm"))
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Menu {
-                            Section {
-                                NewSessionMenuItems(sessionManager: sessionManager, onAdd: onSelectSession)
-                            }
-                            Section {
-                                Button(action: onManageShortcuts) {
-                                    Label("Manage Shortcuts", systemImage: "slider.horizontal.3")
-                                }
-                            }
-                        } label: {
-                            Label("New Session", systemImage: "plus")
+            if #available(iOS 26.0, *) {
+                content
+                    .navigationTitle(Text(verbatim: "Swipterm"))
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarTrailing) {
+                            newSessionMenu
                         }
                     }
+            } else if #available(iOS 18.0, *) {
+                content
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            sidebarTitle
+                        }
+                        ToolbarItem(placement: .navigationBarTrailing) {
+                            newSessionMenu
+                        }
+                    }
+            } else {
+                let showsHide = showsHideButton()
+                content
+                    .navigationTitle(showsHide ? Text(verbatim: "") : Text(verbatim: "Swipterm"))
+                    .toolbar {
+                        ToolbarItemGroup(placement: .navigationBarLeading) {
+                            if showsHide {
+                                sidebarTitle
+                            }
+                        }
+                        ToolbarItemGroup(placement: .navigationBarTrailing) {
+                            newSessionMenu
+                            if showsHide {
+                                Button(action: onHideSidebar) {
+                                    Label("Close", systemImage: "sidebar.leading")
+                                }
+                            }
+                        }
+                    }
+            }
+        }
+    }
+
+    private var sidebarTitle: some View {
+        Text(verbatim: "Swipterm")
+            .font(.headline)
+            .foregroundStyle(.primary)
+    }
+
+    private var newSessionMenu: some View {
+        Menu {
+            Section {
+                NewSessionMenuItems(sessionManager: sessionManager, onAdd: onSelectSession)
+            }
+            Section {
+                Button(action: onManageShortcuts) {
+                    Label("Manage Shortcuts", systemImage: "slider.horizontal.3")
                 }
+            }
+        } label: {
+            Label("New Session", systemImage: "plus")
         }
     }
 

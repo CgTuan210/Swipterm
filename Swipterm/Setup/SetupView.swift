@@ -170,29 +170,27 @@ struct SetupView: View {
                 }
 
                 if isInitialSetup {
-                    Section {
-                        Button {
-                            startInstall()
-                        } label: {
-                            Text("Create")
-                                .frame(maxWidth: .infinity)
+                    if #available(iOS 17, *) {
+                        Section {
+                            createButton
+                                .foregroundStyle(canInstall ? Color.white : Color(uiColor: .tertiaryLabel))
+                                .listRowBackground(canInstall ? Color.accentColor : nil)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .disabled(!canInstall)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                    }
-                    .compactListSectionSpacingCompat()
 
-                    Section {
-                        Button {
-                            focusedField = nil
-                            importsContainer = true
-                            showFileImporter = true
-                        } label: {
-                            Text("Import…")
-                                .frame(maxWidth: .infinity)
+                        Section {
+                            importButton
+                        }
+                        .listSectionSpacing(12)
+                    } else {
+                        Section {
+                            VStack(spacing: 12) {
+                                createButton
+                                    .buttonStyle(LegacySetupButtonStyle(isPrimary: true, isEnabled: canInstall))
+                                importButton
+                                    .buttonStyle(LegacySetupButtonStyle(isPrimary: false, isEnabled: true))
+                            }
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
                         }
                     }
                 }
@@ -297,6 +295,27 @@ struct SetupView: View {
 
     private var isInitialSetup: Bool {
         store.containers.isEmpty
+    }
+
+    private var createButton: some View {
+        Button {
+            startInstall()
+        } label: {
+            Text("Create")
+                .frame(maxWidth: .infinity)
+        }
+        .disabled(!canInstall)
+    }
+
+    private var importButton: some View {
+        Button {
+            focusedField = nil
+            importsContainer = true
+            showFileImporter = true
+        } label: {
+            Text("Import…")
+                .frame(maxWidth: .infinity)
+        }
     }
 
     private func create(_ request: ContainerCreation.Request) throws {
@@ -515,6 +534,39 @@ struct FormColumnModifier: ViewModifier {
             } action: { newWidth in
                 width = newWidth
             }
+    }
+}
+
+private struct LegacySetupButtonStyle: ButtonStyle {
+    let isPrimary: Bool
+    let isEnabled: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 16)
+            .padding(.vertical, 11)
+            .frame(minHeight: 44)
+            .foregroundStyle(foregroundColor(isPressed: configuration.isPressed))
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(backgroundColor(isPressed: configuration.isPressed))
+            )
+    }
+
+    private func foregroundColor(isPressed: Bool) -> Color {
+        if isPrimary {
+            guard isEnabled else { return Color(uiColor: .tertiaryLabel) }
+            return isPressed ? Color.white.opacity(0.75) : .white
+        }
+        return isPressed ? Color.accentColor.opacity(0.5) : .accentColor
+    }
+
+    private func backgroundColor(isPressed: Bool) -> Color {
+        if isPrimary {
+            guard isEnabled else { return Color(uiColor: .secondarySystemGroupedBackground) }
+            return isPressed ? Color.accentColor.opacity(0.8) : .accentColor
+        }
+        return Color(uiColor: isPressed ? .systemFill : .secondarySystemGroupedBackground)
     }
 }
 
