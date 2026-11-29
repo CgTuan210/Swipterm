@@ -273,7 +273,8 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/update-packages.yml
-    secrets: inherit
+    secrets:
+      PACKAGES_DEPLOY_KEY: ${{ secrets.PACKAGES_DEPLOY_KEY }}
   move_nightly:
     name: Move nightly
     if: github.ref == 'refs/heads/main' && !cancelled() && !failure() && needs.calculate_version.outputs.app_changed == 'false'

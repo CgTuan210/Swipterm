@@ -4,9 +4,13 @@ on:
   release:
     types:
       - published
+      - unpublished
       - edited
       - deleted
   workflow_call:
+    secrets:
+      PACKAGES_DEPLOY_KEY:
+        required: true
   workflow_dispatch:
 
 concurrency:
@@ -31,19 +35,10 @@ jobs:
           set -euo pipefail
           PROJECT=${GITHUB_REPOSITORY#*/}
           DEST="sources/$PROJECT"
+          rm -rf "$DEST"
           mkdir -p "$DEST"
 
           RELEASES=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -s 'add // [] | map(select(.draft | not))')
-          ACTIVE_TAGS=$(jq -r '.[] | select(any(.assets[]; .name == "metadata.json")) | .tag_name' <<< "$RELEASES")
-
-          for file in "$DEST"/*.json; do
-            [ -e "$file" ] || continue
-            tag=$(basename "$file" .json)
-            if ! grep -qxF "$tag" <<< "$ACTIVE_TAGS"; then
-              rm -f "$file"
-            fi
-          done
-
           ICON_URL=$(jq -r '[.[] | (.assets[] | select(.name == "icon.png") | .browser_download_url)][0] // ""' <<< "$RELEASES")
           if [ -n "$ICON_URL" ]; then
             curl -fsSL --retry 3 "$ICON_URL" -o "$DEST/icon.png"
@@ -54,30 +49,20 @@ jobs:
             TAG=$(jq -r .tag_name <<< "$rel")
             PRERELEASE=$(jq -r .prerelease <<< "$rel")
             META_URL=$(jq -r '.assets[] | select(.name == "metadata.json") | .browser_download_url' <<< "$rel")
-            UPDATED_AT=$(jq -r '.assets[] | select(.name == "metadata.json") | .updated_at' <<< "$rel")
-            TARGET="$DEST/$TAG.json"
-            if [ "$TAG" != "nightly" ] && [ -f "$TARGET" ] && [ "$(jq -r '.updated_at // ""' "$TARGET")" = "$UPDATED_AT" ]; then
-              continue
-            fi
             META=$(curl -fsSL --retry 3 "$META_URL")
             if [ "$(jq '.packages | length' <<< "$META")" -eq 0 ]; then
-              rm -f "$TARGET"
               continue
             fi
             jq \
               --arg repo "$GITHUB_REPOSITORY" \
               --arg tag "$TAG" \
-              --arg updated_at "$UPDATED_AT" \
               --argjson prerelease "$PRERELEASE" \
               '{
                 repository: $repo,
                 tag: $tag,
                 prerelease: $prerelease,
-                updated_at: $updated_at,
-                version: .version,
-                build: .build,
                 packages: .packages
-              }' <<< "$META" > "$TARGET"
+              }' <<< "$META" > "$DEST/$TAG.json"
           done < <(jq -c '.[] | select(any(.assets[]; .name == "metadata.json"))' <<< "$RELEASES")
 
           git add -A "$DEST"

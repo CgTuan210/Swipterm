@@ -30,19 +30,13 @@ var transientStatusCodes = []int{
 }
 
 var appPaths = []string{
-	".", ":!.github/workflows", ":!.github/*.sh", ":!*.md", ":!assets/readme", ":!LICENSE", ":!.gitignore", ":!internal/cmd/ci/appstore.go", ":!internal/cmd/ci/apt.go", ":!internal/cmd/ci/main.go", ":!internal/cmd/ci/version.go",
+	".", ":!.github/workflows", ":!.github/*.sh", ":!*.md", ":!assets/readme", ":!LICENSE", ":!.gitignore", ":!internal/cmd/ci/appstore.go", ":!internal/cmd/ci/version.go",
 }
 
 type release struct {
-	TagName    string         `json:"tag_name"`
-	Draft      bool           `json:"draft"`
-	Prerelease bool           `json:"prerelease"`
-	Assets     []releaseAsset `json:"assets"`
-}
-
-type releaseAsset struct {
-	Name               string `json:"name"`
-	BrowserDownloadURL string `json:"browser_download_url"`
+	TagName    string `json:"tag_name"`
+	Draft      bool   `json:"draft"`
+	Prerelease bool   `json:"prerelease"`
 }
 
 func calculateVersion(ctx context.Context) {
