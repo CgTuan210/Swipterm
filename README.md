@@ -38,9 +38,9 @@ To run in the background using low-precision location (which does not actually a
 
 | Benchmark                                     | Swipterm (with JIT) | Swipterm | iSH-arm64           | iSH                 |
 |-----------------------------------------------|---------------------|----------|---------------------|---------------------|
-| Lua 5.4.9 (`make -j6`)                        | **25.57s**          | 41.04s   | 39.86s              | 88.21s              |
-| Git 2.52.0 (`tar -xf` + `git add`)            | **7.63s**           | 14.41s   | 19.52s              | 48.38s              |
-| sing-box 1.14.4 (`go build -p 6`, cold cache) | **292.68s**         | 411.90s  | Crashed (`SIGSEGV`) | Crashed (`SIGSEGV`) |
+| Lua 5.4.9 (`make -j6`)                        | **15.53s**          | 38.46s   | 39.86s              | 88.21s              |
+| Git 2.52.0 (`tar -xf` + `git add`)            | **6.14s**           | 14.11s   | 19.52s              | 48.38s              |
+| sing-box 1.14.4 (`go build -p 6`, cold cache) | **168.61s**         | 344.03s  | Crashed (`SIGSEGV`) | Crashed (`SIGSEGV`) |
 
 ## License
 
