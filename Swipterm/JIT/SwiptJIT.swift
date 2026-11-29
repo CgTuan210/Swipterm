@@ -24,6 +24,8 @@
         }
 
         private static let serviceType = "_swipt._tcp"
+        private static let csOpsStatus: UInt32 = 0
+        private static let csDebugged: UInt32 = 0x1000_0000
         private static let framesBeforeHandshake = 2
         private static let framesTimeout: TimeInterval = 0.5
 
@@ -33,6 +35,8 @@
         private(set) var status = Status.searching
         private(set) var requiresToken = false
         private(set) var errorMessage: String?
+        private(set) var hidesSettings = false
+        private var skipsSwipt = false
 
         var isActive: Bool {
             isPrepared && isEnabled
@@ -80,17 +84,73 @@
             connect(userInitiated: true)
         }
 
-        func start() {
+        func refresh() {
+            guard !isPrepared, enableTask == nil else { return }
+            let isTraced = Self.isTraced
+            if #available(iOS 26, *) {
+                skipsSwipt = isTraced
+            } else {
+                skipsSwipt = isTraced || Self.isCodeSigningDebugged
+            }
+            guard skipsSwipt else {
+                startBrowser()
+                return
+            }
+            stopBrowser()
+            #if DEBUG && !targetEnvironment(simulator)
+                if isTraced {
+                    return
+                }
+            #endif
+            scheduleEnable()
+        }
+
+        private static var isTraced: Bool {
+            var name = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+            var info = kinfo_proc()
+            var size = MemoryLayout<kinfo_proc>.size
+            return sysctl(&name, UInt32(name.count), &info, &size, nil, 0) == 0 && info.kp_proc.p_flag & P_TRACED != 0
+        }
+
+        private static var isCodeSigningDebugged: Bool {
+            typealias CSOps = @convention(c) (pid_t, UInt32, UnsafeMutableRawPointer, Int) -> Int32
+            let csops = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "csops"), to: CSOps.self)
+            var flags: UInt32 = 0
+            return csops(getpid(), csOpsStatus, &flags, MemoryLayout<UInt32>.size) == 0 && flags & csDebugged != 0
+        }
+
+        private func startBrowser() {
             guard browser == nil else { return }
             let browser = NWBrowser(for: .bonjourWithTXTRecord(type: Self.serviceType, domain: nil), using: .tcp)
-            browser.stateUpdateHandler = { state in
-                MainActor.assumeIsolated { self.browserChanged(state) }
+            browser.stateUpdateHandler = { [unowned browser] state in
+                MainActor.assumeIsolated {
+                    if self.browser === browser {
+                        self.browserChanged(state)
+                    }
+                }
             }
-            browser.browseResultsChangedHandler = { results, _ in
-                MainActor.assumeIsolated { self.resultsChanged(results) }
+            browser.browseResultsChangedHandler = { [unowned browser] results, _ in
+                MainActor.assumeIsolated {
+                    if self.browser === browser {
+                        self.resultsChanged(results)
+                    }
+                }
             }
+            status = .searching
             browser.start(queue: .main)
             self.browser = browser
+        }
+
+        private func stopBrowser() {
+            browser?.cancel()
+            browser = nil
+            generation &+= 1
+            connection?.cancel()
+            candidates = []
+            server = nil
+            serverName = nil
+            requiresToken = false
+            status = .unreachable
         }
 
         private func browserChanged(_ state: NWBrowser.State) {
@@ -229,16 +289,17 @@
         }
 
         private func scheduleEnable() {
-            guard isEnabled, !isPrepared, status == .connected, enableTask == nil else { return }
-            let client = SwiptClient(server: server!, token: requiresToken ? token : nil)
+            guard !isPrepared, enableTask == nil, skipsSwipt || isEnabled && status == .connected else { return }
+            let client = skipsSwipt ? nil : SwiptClient(server: server!, token: requiresToken ? token : nil)
             errorMessage = nil
             status = .enabling
+            hidesSettings = skipsSwipt && isEnabled
             enableTask = Task {
                 var failure: (any Error)?
                 do {
                     await Self.waitForFrames()
-                    if isEnabled {
-                        try await client.enableJIT(bundleID: Bundle.main.bundleIdentifier!, pid: UInt64(getpid()))
+                    if isEnabled || client == nil {
+                        try await client?.enableJIT(bundleID: Bundle.main.bundleIdentifier!, pid: UInt64(getpid()))
                         try await Self.prepareMemory()
                     }
                 } catch {
@@ -249,7 +310,10 @@
                 if let failure {
                     errorMessage = Self.describe(failure)
                 }
-                if pendingReconnect {
+                if client == nil {
+                    status = .unreachable
+                    hidesSettings = isActive
+                } else if pendingReconnect {
                     connect(userInitiated: pendingUserInitiated)
                 } else if status == .enabling, candidatesContainServer {
                     status = .connected

@@ -93,10 +93,15 @@ private struct ContentView: View {
                     sessionManager.closeAll()
                 }
                 #if DEBUG || SIDELOAD
-                    services.jit.start()
+                    services.jit.refresh()
                 #endif
                 await services.fonts.bootstrap()
                 system.bootstrap()
+            }
+            #endif
+            #if (DEBUG || SIDELOAD) && (!SWIPTERM_STORE_SCREENSHOTS || !targetEnvironment(simulator))
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                services.jit.refresh()
             }
             #endif
         }

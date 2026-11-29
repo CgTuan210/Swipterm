@@ -10,19 +10,21 @@
 
         var body: some View {
             WithPerceptionTracking {
-                Button {
-                    isPresented = true
-                } label: {
-                    LabeledContentCompat {
-                        Text(jit.isActive ? "Enabled" : "Not Enabled")
+                if !jit.hidesSettings {
+                    Button {
+                        isPresented = true
                     } label: {
-                        Text(verbatim: "JIT")
+                        LabeledContentCompat {
+                            Text(jit.isActive ? "Enabled" : "Not Enabled")
+                        } label: {
+                            Text(verbatim: "JIT")
+                        }
                     }
-                }
-                .foregroundStyle(.primary)
-                .sheet(isPresented: $isPresented) {
-                    NavigationStackCompat {
-                        JITView()
+                    .foregroundStyle(.primary)
+                    .sheet(isPresented: $isPresented) {
+                        NavigationStackCompat {
+                            JITView()
+                        }
                     }
                 }
             }
