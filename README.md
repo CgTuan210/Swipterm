@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://testflight.apple.com/join/Sqgw9nc5"><img src="assets/readme/testflight-badge.svg" alt="Join the beta on TestFlight" height="40"></a>
-  <a href="https://github.com/swipt-automation/Swipterm/releases/tag/nightly"><img src="assets/readme/github-releases-badge.svg" alt="Get it on GitHub Releases" height="40"></a>
+  <a href="https://github.com/swipt-automation/Swipterm/releases/latest"><img src="assets/readme/github-releases-badge.svg" alt="Get it on GitHub Releases" height="40"></a>
 </p>
 
 ## Features
@@ -20,11 +20,35 @@
 
 ## Installation
 
-- TestFlight: [Public beta](https://testflight.apple.com/join/Sqgw9nc5)
-- AltStore source (Nightly): `https://github.com/swipt-automation/Swipterm/releases/download/nightly/altstore.json`
-- TrollApps source (Nightly): `https://github.com/swipt-automation/Swipterm/releases/download/nightly/trollapps.json`
-- APT repository (Nightly): `https://apt.swipt.io/nightly/`
-- Manual: [Nightly release](https://github.com/swipt-automation/Swipterm/releases/tag/nightly)
+### TestFlight
+
+Join the [Swipterm public beta](https://testflight.apple.com/join/Sqgw9nc5) on TestFlight.
+
+### Sideload
+
+AltStore source:
+
+```text
+https://github.com/swipt-automation/Swipterm/releases/latest/download/altstore.json
+```
+
+Or download [Swipterm.ipa](https://github.com/swipt-automation/Swipterm/releases/latest/download/Swipterm.ipa).
+
+### TrollStore
+
+TrollApps source:
+
+```text
+https://github.com/swipt-automation/Swipterm/releases/latest/download/trollapps.json
+```
+
+### Jailbreak
+
+APT repository (rootless and roothide):
+
+```text
+https://apt.swipt.io/
+```
 
 ## Run in the background
 
