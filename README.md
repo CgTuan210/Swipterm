@@ -20,39 +20,11 @@
 
 ## Installation
 
-### TestFlight
-
-Join the [Swipterm public beta](https://testflight.apple.com/join/Sqgw9nc5) on TestFlight.
-
-### Sideload
-
-Add the [Nightly](https://github.com/swipt-automation/Swipterm/releases/tag/nightly) source to SideStore or AltStore:
-
-```text
-https://github.com/swipt-automation/Swipterm/releases/download/nightly/altstore.json
-```
-
-Or download [Swipterm.ipa](https://github.com/swipt-automation/Swipterm/releases/download/nightly/Swipterm.ipa) and sideload it.
-
-### TrollStore
-
-Add the [Nightly](https://github.com/swipt-automation/Swipterm/releases/tag/nightly) source to TrollApps:
-
-```text
-https://github.com/swipt-automation/Swipterm/releases/download/nightly/trollapps.json
-```
-
-Or download [Swipterm.tipa](https://github.com/swipt-automation/Swipterm/releases/download/nightly/Swipterm.tipa) and install it in TrollStore.
-
-### Jailbreak
-
-Add the Nightly APT repository to Irisin, Sileo, or Zebra:
-
-```text
-https://apt.swipt.io/nightly/
-```
-
-Or download [Swipterm-iphoneos-arm64.deb](https://github.com/swipt-automation/Swipterm/releases/download/nightly/Swipterm-iphoneos-arm64.deb) (rootless) or [Swipterm-iphoneos-arm64e.deb](https://github.com/swipt-automation/Swipterm/releases/download/nightly/Swipterm-iphoneos-arm64e.deb) (roothide).
+- TestFlight: [Public beta](https://testflight.apple.com/join/Sqgw9nc5)
+- AltStore source (Nightly): `https://github.com/swipt-automation/Swipterm/releases/download/nightly/altstore.json`
+- TrollApps source (Nightly): `https://github.com/swipt-automation/Swipterm/releases/download/nightly/trollapps.json`
+- APT repository (Nightly): `https://apt.swipt.io/nightly/`
+- Manual: [Nightly release](https://github.com/swipt-automation/Swipterm/releases/tag/nightly)
 
 ## Run in the background
 
