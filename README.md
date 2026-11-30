@@ -50,6 +50,28 @@ APT repository (rootless and roothide):
 https://apt.swipt.io/
 ```
 
+### Nightly builds
+
+Nightly builds are available from the [Nightly release](https://github.com/swipt-automation/Swipterm/releases/tag/nightly).
+
+AltStore source:
+
+```text
+https://github.com/swipt-automation/Swipterm/releases/download/nightly/altstore.json
+```
+
+TrollApps source:
+
+```text
+https://github.com/swipt-automation/Swipterm/releases/download/nightly/trollapps.json
+```
+
+APT repository:
+
+```text
+https://apt.swipt.io/nightly/
+```
+
 ## Run in the background
 
 To run in the background using low-precision location (which does not actually activate your GPS or drain your battery), run `swipterm caffeinate` in the terminal. This turns on background execution and shows a toggle in Settings.
