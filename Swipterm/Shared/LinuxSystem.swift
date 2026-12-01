@@ -100,6 +100,15 @@ final class LinuxSystem {
         #endif
     }
 
+    #if CUSTOM_NONJIT
+        private(set) var sharedProjectsStatus = "Not mounted"
+
+        private func updateSharedProjectsStatus(_ status: String, generation: UInt64) {
+            guard self.generation == generation else { return }
+            sharedProjectsStatus = status
+        }
+    #endif
+
     var guestFileSystem: LinuxFileSystem? {
         runtime?.fileSystem
     }
@@ -358,6 +367,9 @@ final class LinuxSystem {
         onWillShutdown?()
         usageSamplingTask?.cancel()
         usageSamplingTask = nil
+        #if CUSTOM_NONJIT
+            sharedProjectsStatus = "Not mounted"
+        #endif
         let current = runtime
         let wasBackground = isInBackground
         runtime = nil
@@ -494,6 +506,9 @@ final class LinuxSystem {
             },
             clipboard: clipboard
         )
+        #if CUSTOM_NONJIT
+            sharedProjectsStatus = "Mounting…"
+        #endif
         let bootedRuntime: LinuxRuntime
         do {
             bootedRuntime = try await LinuxRuntime.boot(configuration) { runtime in
@@ -516,8 +531,27 @@ final class LinuxSystem {
                 } catch let error as LinuxError where error == .ENODEV {}
                 clipboard.attach(to: runtime)
                 try await commands.register(on: runtime)
+                #if CUSTOM_NONJIT
+                    // Share only a dedicated host folder, never the live ext4 image.
+                    do {
+                        let documents = try FileManager.default.url(
+                            for: .documentDirectory, in: .userDomainMask,
+                            appropriateFor: nil, create: true
+                        )
+                        let projects = documents.appendingPathComponent("Projects", isDirectory: true)
+                        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+                        try await runtime.mount(projects, at: "/mnt/ios-projects", readOnly: false)
+                        await self.updateSharedProjectsStatus("Mounted at /mnt/ios-projects", generation: generation)
+                    } catch {
+                        await self.updateSharedProjectsStatus("Unavailable: \(error.localizedDescription)", generation: generation)
+                        NSLog("Shared Projects mount failed: %@", error.localizedDescription)
+                    }
+                #endif
             }
         } catch {
+            #if CUSTOM_NONJIT
+                updateSharedProjectsStatus("Boot failed: \(error.localizedDescription)", generation: generation)
+            #endif
             releaseMachine()
             throw error
         }

@@ -1,9 +1,15 @@
 import Perception
 import SwiftUI
+#if CUSTOM_NONJIT
+    import SwiptermKit
+#endif
 
 @main
 enum SwiptermMain {
     static func main() {
+        #if CUSTOM_NONJIT
+            LinuxRuntime.isJITEnabled = false
+        #endif
         #if (DEBUG || SIDELOAD) && !targetEnvironment(simulator)
             SwiptJIT.enableUnsandboxedJIT()
         #endif

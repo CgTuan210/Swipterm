@@ -4,6 +4,9 @@ import UIKit
 
 struct SettingsView: View {
     @Environment(ContainerStore.self) private var store
+    #if CUSTOM_NONJIT
+        @Environment(LinuxSystem.self) private var system
+    #endif
     @Environment(AppSettings.self) private var settings
     @Environment(HostLocation.self) private var location
     @Environment(\.dismiss) private var dismiss
@@ -19,7 +22,14 @@ struct SettingsView: View {
                         #if DEBUG || SIDELOAD
                             JITRow()
                         #endif
-                        #if DEBUG || SIDELOAD || TESTFLIGHT
+                        #if CUSTOM_NONJIT
+                            HStack {
+                                Text("Execution backend")
+                                Spacer()
+                                Text("Non-JIT").foregroundStyle(.secondary)
+                            }
+                        #endif
+                        #if DEBUG || SIDELOAD || TESTFLIGHT || CUSTOM_NONJIT
                             caffeinateToggle
                         #else
                             if settings.isCaffeinateAvailable {
@@ -27,6 +37,14 @@ struct SettingsView: View {
                             }
                         #endif
                     }
+                    #if CUSTOM_NONJIT
+                        Section("Shared Projects") {
+                            Text("Files → On My iPhone → Pocket Linux → Projects")
+                            Text("Linux: /mnt/ios-projects")
+                            Text(system.sharedProjectsStatus)
+                                .foregroundStyle(.secondary)
+                        }
+                    #endif
                     ContainerListSection {
                         path.append(.newContainer)
                     } onImport: {
